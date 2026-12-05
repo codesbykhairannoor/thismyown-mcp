@@ -1,6 +1,6 @@
 # ThisMyOwn Privacy Suite MCP (`thismyown-mcp`)
 
-[![CI](https://github.com/codesbykhairannoor/thismyown-mcp/actions/workflows/ci-publish.yml/badge.svg)](https://github.com/codesbykhairannoor/thismyown-mcp/actions/workflows/ci-publish.yml)
+[![CI](https://github.com/codesbykhairannoor/thismyown-mcp/actions/workflows/ci-publish.yml/badge.svg?branch=main)](https://github.com/codesbykhairannoor/thismyown-mcp/actions/workflows/ci-publish.yml)
 [![npm version](https://img.shields.io/npm/v/thismyown-mcp?color=0ea5e9)](https://www.npmjs.com/package/thismyown-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Tools%20%7C%20Prompts%20%7C%20Resources-6366f1)](https://modelcontextprotocol.io)
