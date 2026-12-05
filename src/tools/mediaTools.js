@@ -337,8 +337,9 @@ export function registerMediaTools(server) {
 
         const buildArgs = (encoder) => {
           const args = ['-y', ...SAFE_PROTOCOLS, '-i', input.path];
-          const vf = maxWidth
-            ? `scale='min(${maxWidth},iw)':-2`
+          const evenMaxW = maxWidth ? Math.max(240, maxWidth - (maxWidth % 2)) : null;
+          const vf = evenMaxW
+            ? `scale='trunc(min(${evenMaxW},iw)/2)*2':-2`
             : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
           args.push('-vf', vf);
           args.push(...buildVideoCodecArgs(encoder, crf, preset));

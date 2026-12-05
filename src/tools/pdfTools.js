@@ -86,6 +86,21 @@ async function detectGhostscript() {
   return null;
 }
 
+// Sanitize non-WinAnsi Unicode characters (arrows, checkmarks, emoji) for StandardFonts.Helvetica
+function sanitizeWinAnsi(str) {
+  return String(str ?? '')
+    .replace(/[\u2192\u2794\u27A1]/g, '->')
+    .replace(/\u2190/g, '<-')
+    .replace(/[\u2713\u2714\u2705]/g, '[x]')
+    .replace(/[\u2717\u2718\u274C]/g, '[ ]')
+    .replace(/[\u2022\u25CF\u25AA]/g, '-')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, '...')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '');
+}
+
 export function registerPdfTools(server) {
   server.registerTool(
     'pdf_info',
@@ -476,6 +491,7 @@ export function registerPdfTools(server) {
             await execFileAsync(
               gsBin,
               [
+                '-dSAFER',
                 '-sDEVICE=pdfwrite',
                 '-dCompatibilityLevel=1.5',
                 `-dPDFSETTINGS=${pdfSetting}`,
@@ -542,20 +558,6 @@ export function registerPdfTools(server) {
         const pdfDoc = await PDFDocument.create();
         const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
         const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-        // Sanitize non-WinAnsi Unicode characters (arrows, checkmarks, emoji) for StandardFonts.Helvetica
-        const sanitizeWinAnsi = (str) =>
-          String(str ?? '')
-            .replace(/[\u2192\u2794\u27A1]/g, '->')
-            .replace(/\u2190/g, '<-')
-            .replace(/[\u2713\u2714\u2705]/g, '[x]')
-            .replace(/[\u2717\u2718\u274C]/g, '[ ]')
-            .replace(/[\u2022\u25CF\u25AA]/g, '-')
-            .replace(/[\u2013\u2014]/g, '-')
-            .replace(/[\u2018\u2019]/g, "'")
-            .replace(/[\u201C\u201D]/g, '"')
-            .replace(/\u2026/g, '...')
-            .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '');
 
         const safeTitle = title ? sanitizeWinAnsi(title) : '';
         const safeText = sanitizeWinAnsi(text);
@@ -694,7 +696,7 @@ export function registerPdfTools(server) {
           const { width, height } = page.getSize();
 
           if (text && text.trim()) {
-            const stamp = text.trim();
+            const stamp = sanitizeWinAnsi(text.trim()) || 'WATERMARK';
             const textWidth = boldFont.widthOfTextAtSize(stamp, fontSize);
             const rad = (angleDegrees * Math.PI) / 180;
             const x = width / 2 - (textWidth / 2) * Math.cos(rad);

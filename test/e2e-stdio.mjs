@@ -622,6 +622,12 @@ async function main() {
         fontSize: 48,
         outputPath: path.join(TMP_DIR, 'tiny-watermarked.png'),
       });
+      await callOk(client, 'pdf_watermark', {
+        inputPath: unicodePdf,
+        text: 'CONFIDENTIAL ✓ → 2026',
+        addPageNumbers: true,
+        outputPath: path.join(TMP_DIR, 'unicode-wm.pdf'),
+      });
       pass('Unicode PDF sanitization & auto-scaled long image watermark verified');
     } finally {
       await fs.rm(outsideDir, { recursive: true, force: true }).catch(() => { });

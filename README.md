@@ -17,7 +17,7 @@ Built on the engines behind the **ThisMyOwn Privacy Suite**:
 
 ## Why AI Agents & Developers Pick `thismyown-mcp`
 
-| Capability | `thismyown-mcp` (`v1.4.3`) | Typical Single-Purpose or Cloud MCP |
+| Capability | `thismyown-mcp` (`v1.4.4`) | Typical Single-Purpose or Cloud MCP |
 |---|---|---|
 | **Scope in 1 `npx` Server** | **48 tools** (PDF + Image + QR/Barcode + Audio/Video) | Separate servers for each media type |
 | **Data Egress** | **0 bytes uploaded** (runs on local CPU/GPU) | Files sent to third-party APIs |

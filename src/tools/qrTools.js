@@ -245,7 +245,8 @@ export function registerQrTools(server) {
         const created = [];
 
         for (const item of items) {
-          const safeName = item.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const safeName =
+            item.filename.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || 'qr';
           const fileOut = path.join(dir, `${safeName}.${format}`);
           const opts = {
             bcid: 'qrcode',
