@@ -48,3 +48,26 @@ jobs:
           else
             npm publish --provenance --access public
           fi
+
+  publish-mcp-registry:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install mcp-publisher
+        run: |
+          curl -sSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
+          chmod +x mcp-publisher
+      - name: Publish server.json to Official MCP Registry
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "thismyown-mcp@${VERSION}" mcpName >/dev/null 2>&1; then
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish
+          else
+            echo "Waiting for npm propagation of mcpName on thismyown-mcp@${VERSION}; skipping registry publish on this run."
+          fi
