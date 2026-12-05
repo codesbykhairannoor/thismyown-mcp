@@ -325,4 +325,237 @@ export function registerImageTools(server) {
       }
     }
   );
+
+  server.registerTool(
+    'image_palette_stats',
+    {
+      title: 'Extract Dominant Color & Image Stats',
+      description:
+        'Analyze a local image for dominant hex/RGB color, per-channel statistics, opacity, and entropy — ideal for design tokens and UI engineering agents.',
+      inputSchema: {
+        inputPath: z.string().describe('Local image file path'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ inputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const [meta, stats] = await Promise.all([
+          sharp(input.path).metadata(),
+          sharp(input.path).stats(),
+        ]);
+        const dom = stats.dominant || { r: 0, g: 0, b: 0 };
+        const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+        const dominantHex = `#${toHex(dom.r)}${toHex(dom.g)}${toHex(dom.b)}`;
+
+        return ok({
+          ok: true,
+          suiteApp: 'HelpMyIMG (helpmyimg.com)',
+          file: input.path,
+          width: meta.width,
+          height: meta.height,
+          format: meta.format,
+          isOpaque: stats.isOpaque,
+          entropy: Number((stats.entropy || 0).toFixed(3)),
+          dominantColor: {
+            hex: dominantHex,
+            rgb: dom,
+          },
+          channels: (stats.channels || []).map((c, idx) => ({
+            channelIndex: idx,
+            min: c.min,
+            max: c.max,
+            mean: Number(c.mean.toFixed(2)),
+            stdev: Number(c.stdev.toFixed(2)),
+          })),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'image_watermark',
+    {
+      title: 'Stamp Text or Logo Watermark on Image',
+      description:
+        'Overlay a local logo PNG/WebP OR clean vector text watermark onto an image at any corner or center completely offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Base local image file path'),
+        watermarkText: z.string().optional().describe('Text watermark to render via SVG'),
+        watermarkImagePath: z.string().optional().describe('Optional local logo image path'),
+        gravity: z
+          .enum(['southeast', 'southwest', 'northeast', 'northwest', 'center'])
+          .optional()
+          .default('southeast'),
+        opacity: z.number().min(0.1).max(1).optional().default(0.65),
+        fontSize: z.number().int().min(12).max(160).optional().default(32),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({
+      inputPath,
+      watermarkText,
+      watermarkImagePath,
+      gravity,
+      opacity,
+      fontSize,
+      outputPath,
+    }) => {
+      try {
+        if (!watermarkText && !watermarkImagePath) {
+          return fail('Provide either watermarkText or watermarkImagePath.');
+        }
+
+        const input = await resolveSafeInput(inputPath);
+        const baseMeta = await sharp(input.path).rotate().metadata();
+        const targetFormat = SUPPORTED_FORMATS.includes(baseMeta.format)
+          ? baseMeta.format
+          : 'png';
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-watermarked',
+          `.${targetFormat}`
+        );
+
+        let overlayBuffer;
+        if (watermarkImagePath) {
+          const logo = await resolveSafeInput(watermarkImagePath);
+          const maxLogoW = Math.max(32, Math.round((baseMeta.width || 800) * 0.25));
+          overlayBuffer = await sharp(logo.path)
+            .resize({ width: maxLogoW, withoutEnlargement: true })
+            .png()
+            .toBuffer();
+        } else {
+          const escaped = watermarkText
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          const pad = Math.round(fontSize * 0.6);
+          const svgW = Math.max(180, Math.round(escaped.length * fontSize * 0.64) + pad * 2);
+          const svgH = fontSize + pad * 2;
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">
+  <rect x="4" y="4" width="${svgW - 8}" height="${svgH - 8}" rx="8" fill="rgba(15,23,42,${Math.min(0.55, opacity * 0.65).toFixed(2)})" />
+  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" fill="rgba(255,255,255,${opacity.toFixed(2)})">${escaped}</text>
+</svg>`;
+          overlayBuffer = Buffer.from(svg);
+        }
+
+        let pipeline = sharp(input.path)
+          .rotate()
+          .composite([{ input: overlayBuffer, gravity }]);
+        pipeline = applyFormat(pipeline, targetFormat, 90, false);
+        const info = await pipeline.toFile(outPath);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HelpMyIMG (helpmyimg.com)',
+          outputPath: outPath,
+          format: info.format,
+          width: info.width,
+          height: info.height,
+          outputBytes: info.size,
+          outputFormatted: formatBytes(info.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'image_responsive_srcset',
+    {
+      title: 'Generate Responsive Web Srcset or Favicon Pack',
+      description:
+        'Generate multi-width WebP/AVIF responsive images (with ready-to-use <picture> HTML snippet) OR a full favicon PNG pack from one local master image. Free <=3 sizes; ThisMyOwn PRO unlocks unlimited sizes.',
+      inputSchema: {
+        inputPath: z.string().describe('Master high-resolution local image'),
+        preset: z
+          .enum(['responsive_web', 'favicon_pack'])
+          .optional()
+          .default('responsive_web'),
+        widths: z
+          .array(z.number().int().positive())
+          .optional()
+          .describe('Custom width list in pixels (defaults: [400,800,1200] for web or [16,32,48,180,192,512] for favicon)'),
+        format: z.enum(['webp', 'avif', 'png', 'jpeg']).optional().default('webp'),
+        quality: z.number().int().min(1).max(100).optional().default(82),
+        outputDir: z.string().optional(),
+      },
+    },
+    async ({ inputPath, preset, widths, format, quality, outputDir }) => {
+      try {
+        const defaultWidths =
+          preset === 'favicon_pack' ? [16, 32, 48] : [400, 800, 1200];
+        const targetWidths = widths && widths.length > 0 ? widths : defaultWidths;
+
+        if (targetWidths.length > 3) {
+          const gate = await requirePro(
+            `Generating ${targetWidths.length} responsive/favicon variants (Free limit: 3 variants)`
+          );
+          if (!gate.allowed) {
+            return fail(gate.upgradeMessage, { proRequired: true });
+          }
+        }
+
+        const input = await resolveSafeInput(inputPath);
+        const outDir = await resolveSafeOutputDir(
+          outputDir,
+          input.path,
+          preset === 'favicon_pack' ? 'favicons' : 'responsive-images'
+        );
+        const baseName = path.parse(input.path).name;
+        const outFormat = preset === 'favicon_pack' ? 'png' : format;
+
+        const generated = [];
+        for (const w of targetWidths) {
+          const fileName =
+            preset === 'favicon_pack'
+              ? `icon-${w}x${w}.png`
+              : `${baseName}-${w}w.${outFormat}`;
+          const fileOut = path.join(outDir, fileName);
+
+          let pipeline = sharp(input.path).rotate();
+          if (preset === 'favicon_pack') {
+            pipeline = pipeline.resize(w, w, { fit: 'cover' });
+          } else {
+            pipeline = pipeline.resize({ width: w, withoutEnlargement: true });
+          }
+          pipeline = applyFormat(pipeline, outFormat, quality, false);
+          const info = await pipeline.toFile(fileOut);
+          generated.push({
+            targetWidth: w,
+            fileName,
+            path: fileOut,
+            actualWidth: info.width,
+            actualHeight: info.height,
+            sizeFormatted: formatBytes(info.size),
+          });
+        }
+
+        const htmlSnippet =
+          preset === 'favicon_pack'
+            ? generated
+                .map((g) => `<link rel="icon" type="image/png" sizes="${g.targetWidth}x${g.targetWidth}" href="/${g.fileName}" />`)
+                .join('\n')
+            : `<img src="/${generated[generated.length - 1].fileName}" srcset="${generated
+                .map((g) => `/${g.fileName} ${g.actualWidth}w`)
+                .join(', ')}" sizes="(max-width: 768px) 100vw, 1200px" alt="" loading="lazy" decoding="async" />`;
+
+        return ok({
+          ok: true,
+          suiteApp: 'HelpMyIMG (helpmyimg.com)',
+          preset,
+          outputDir: outDir,
+          variants: generated,
+          htmlSnippet,
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
 }

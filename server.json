@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.codesbykhairannoor/thismyown-mcp",
+  "title": "ThisMyOwn Privacy Suite MCP",
+  "description": "100% local-first, zero-upload MCP server (30 tools) for PDFs, WebP/AVIF image optimization, srcset bundles, QR/barcodes, and FFmpeg video/audio processing.",
+  "websiteUrl": "https://handlemyfile.com",
+  "repository": {
+    "url": "https://github.com/codesbykhairannoor/thismyown-mcp",
+    "source": "github"
+  },
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "thismyown-mcp",
+      "version": "1.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "THISMYOWN_WORKSPACE",
+          "description": "Optional directory path restricting all local file reads and writes.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "THISMYOWN_LICENSE_KEY",
+          "description": "Optional ThisMyOwn Polar.sh PRO key (TMO-...) unlocking unlimited batch & vector exports.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

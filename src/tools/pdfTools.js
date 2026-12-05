@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
+import sharp from 'sharp';
 import { z } from 'zod';
 import {
   formatBytes,
@@ -600,6 +601,217 @@ export function registerPdfTools(server) {
         return ok({
           ok: true,
           pageCount: pdfDoc.getPageCount(),
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_watermark',
+    {
+      title: 'Add Watermark & Page Numbers to PDF',
+      description:
+        'Stamp a diagonal text watermark (e.g. CONFIDENTIAL, DRAFT) and/or bottom-right page numbers onto all or selected pages of a local PDF completely offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        text: z
+          .string()
+          .optional()
+          .describe('Watermark text to stamp diagonally across pages (e.g. "CONFIDENTIAL")'),
+        addPageNumbers: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Also stamp page numbers ("1 / N") in the bottom-right footer'),
+        opacity: z.number().min(0.05).max(1).optional().default(0.22),
+        fontSize: z.number().min(10).max(120).optional().default(46),
+        angleDegrees: z.number().min(-90).max(90).optional().default(35),
+        pages: z
+          .string()
+          .optional()
+          .default('all')
+          .describe('Pages to stamp, e.g. "1-3,5" or "all"'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({
+      inputPath,
+      text,
+      addPageNumbers,
+      opacity,
+      fontSize,
+      angleDegrees,
+      pages,
+      outputPath,
+    }) => {
+      try {
+        if ((!text || !text.trim()) && !addPageNumbers) {
+          return fail('Provide watermark text and/or set addPageNumbers=true.');
+        }
+
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const pdfDoc = await PDFDocument.load(buf);
+        const totalPages = pdfDoc.getPageCount();
+        const indices = parsePageRanges(pages, totalPages);
+        const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+        const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+        const docPages = pdfDoc.getPages();
+
+        for (const idx of indices) {
+          const page = docPages[idx];
+          const { width, height } = page.getSize();
+
+          if (text && text.trim()) {
+            const stamp = text.trim();
+            const textWidth = boldFont.widthOfTextAtSize(stamp, fontSize);
+            const rad = (angleDegrees * Math.PI) / 180;
+            const x = width / 2 - (textWidth / 2) * Math.cos(rad);
+            const y = height / 2 - (textWidth / 2) * Math.sin(rad);
+            page.drawText(stamp, {
+              x,
+              y,
+              size: fontSize,
+              font: boldFont,
+              color: rgb(0.45, 0.45, 0.5),
+              opacity,
+              rotate: degrees(angleDegrees),
+            });
+          }
+
+          if (addPageNumbers) {
+            const label = `${idx + 1} / ${totalPages}`;
+            const labelWidth = regularFont.widthOfTextAtSize(label, 10);
+            page.drawText(label, {
+              x: Math.max(24, width - labelWidth - 28),
+              y: 22,
+              size: 10,
+              font: regularFont,
+              color: rgb(0.35, 0.35, 0.4),
+              opacity: 0.85,
+            });
+          }
+        }
+
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-watermarked',
+          '.pdf'
+        );
+        const outBytes = await pdfDoc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          stampedPages: indices.map((i) => i + 1),
+          watermarkText: text?.trim() || null,
+          addedPageNumbers: Boolean(addPageNumbers),
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_images_to_pdf',
+    {
+      title: 'Combine Images into Multi-Page PDF',
+      description:
+        'Convert 1 or more local PNG, JPEG, WebP, or TIFF images into a clean A4 or native-size PDF completely offline. Free tier supports up to 3 images; ThisMyOwn PRO unlocks unlimited images.',
+      inputSchema: {
+        inputPaths: z
+          .array(z.string())
+          .min(1)
+          .describe('Ordered array of local image file paths'),
+        pageSize: z
+          .enum(['a4', 'letter', 'fit'])
+          .optional()
+          .default('a4')
+          .describe('"a4" or "letter" centers and scales image cleanly; "fit" matches image dimensions'),
+        marginPt: z.number().min(0).max(120).optional().default(28),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPaths, pageSize, marginPt, outputPath }) => {
+      try {
+        if (inputPaths.length > 3) {
+          const gate = await requirePro(
+            `Combining ${inputPaths.length} images into PDF (Free limit: 3 images)`
+          );
+          if (!gate.allowed) {
+            return fail(gate.upgradeMessage, { proRequired: true });
+          }
+        }
+
+        const inputs = await resolveSafeInputs(inputPaths);
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          inputs[0].path,
+          '-album',
+          '.pdf'
+        );
+
+        const pdfDoc = await PDFDocument.create();
+        pdfDoc.setProducer('ThisMyOwn HandleMyFile MCP');
+
+        for (const item of inputs) {
+          // Normalize any image format (WebP/TIFF/PNG/JPEG) through sharp into PNG/JPEG
+          const meta = await sharp(item.path).metadata();
+          const useJpeg = meta.format === 'jpeg' && !meta.hasAlpha;
+          const imgBuffer = useJpeg
+            ? await sharp(item.path).rotate().jpeg({ quality: 92 }).toBuffer()
+            : await sharp(item.path).rotate().png().toBuffer();
+
+          const embedded = useJpeg
+            ? await pdfDoc.embedJpg(imgBuffer)
+            : await pdfDoc.embedPng(imgBuffer);
+
+          const imgW = embedded.width;
+          const imgH = embedded.height;
+
+          let pageW = imgW;
+          let pageH = imgH;
+          if (pageSize === 'a4') {
+            pageW = imgW > imgH ? 841.89 : 595.28;
+            pageH = imgW > imgH ? 595.28 : 841.89;
+          } else if (pageSize === 'letter') {
+            pageW = imgW > imgH ? 792 : 612;
+            pageH = imgW > imgH ? 612 : 792;
+          }
+
+          const page = pdfDoc.addPage([pageW, pageH]);
+          const availW = Math.max(20, pageW - (pageSize === 'fit' ? 0 : marginPt * 2));
+          const availH = Math.max(20, pageH - (pageSize === 'fit' ? 0 : marginPt * 2));
+          const scale =
+            pageSize === 'fit' ? 1 : Math.min(availW / imgW, availH / imgH);
+          const drawW = imgW * scale;
+          const drawH = imgH * scale;
+          const x = (pageW - drawW) / 2;
+          const y = (pageH - drawH) / 2;
+
+          page.drawImage(embedded, { x, y, width: drawW, height: drawH });
+        }
+
+        const outBytes = await pdfDoc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          imageCount: inputs.length,
+          pageCount: pdfDoc.getPageCount(),
+          pageSize,
           outputPath: outPath,
           outputBytes: outBytes.length,
           outputFormatted: formatBytes(outBytes.length),

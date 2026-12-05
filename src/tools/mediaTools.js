@@ -7,7 +7,9 @@ import { z } from 'zod';
 import {
   formatBytes,
   resolveSafeInput,
+  resolveSafeInputs,
   resolveSafeOutput,
+  resolveSafeOutputDir,
   ok,
   fail,
 } from '../lib/security.js';
@@ -367,6 +369,371 @@ export function registerMediaTools(server) {
         });
       } catch (err) {
         return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_silence_detect',
+    {
+      title: 'Detect Silence Timestamps in Audio/Video',
+      description:
+        'Analyze a local audio or video file with FFmpeg silencedetect filter and return exact silence intervals (startSec, endSec, durationSec) for podcast/video editing.',
+      inputSchema: {
+        inputPath: z.string().describe('Local audio or video file path'),
+        noiseDb: z
+          .number()
+          .min(-70)
+          .max(-5)
+          .optional()
+          .default(-30)
+          .describe('Noise floor threshold in dB (default: -30)'),
+        minSilenceSec: z
+          .number()
+          .min(0.1)
+          .max(30)
+          .optional()
+          .default(0.5)
+          .describe('Minimum silence duration in seconds (default: 0.5)'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ inputPath, noiseDb, minSilenceSec }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_silence_detect');
+
+        const { stderr } = await execFileAsync(
+          ffmpeg,
+          [
+            '-i',
+            input.path,
+            '-af',
+            `silencedetect=noise=${noiseDb}dB:d=${minSilenceSec}`,
+            '-f',
+            'null',
+            '-',
+          ],
+          { timeout: 120_000, maxBuffer: 10 * 1024 * 1024 }
+        );
+
+        const intervals = [];
+        let openStart = null;
+        for (const line of stderr.split(/\r?\n/)) {
+          const startMatch = /silence_start:\s*([0-9.]+)/.exec(line);
+          if (startMatch) {
+            openStart = Number(startMatch[1]);
+            continue;
+          }
+          const endMatch =
+            /silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)/.exec(line);
+          if (endMatch) {
+            intervals.push({
+              startSec: openStart !== null ? Number(openStart.toFixed(3)) : null,
+              endSec: Number(Number(endMatch[1]).toFixed(3)),
+              durationSec: Number(Number(endMatch[2]).toFixed(3)),
+            });
+            openStart = null;
+          }
+        }
+        if (openStart !== null) {
+          intervals.push({
+            startSec: Number(openStart.toFixed(3)),
+            endSec: null,
+            durationSec: null,
+          });
+        }
+
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          file: input.path,
+          noiseDb,
+          minSilenceSec,
+          silenceCount: intervals.length,
+          intervals,
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_extract_frames',
+    {
+      title: 'Extract Thumbnail / Storyboard Frames from Video',
+      description:
+        'Extract either 1 frame at a specific timestamp (atSec) OR multiple evenly-spaced storyboard frames from a local video into PNG/JPEG. Free <=3 frames; ThisMyOwn PRO unlocks unlimited frame extraction.',
+      inputSchema: {
+        inputPath: z.string().describe('Local video file path'),
+        atSec: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('Single timestamp in seconds; omit to sample multiple frames across intervalSec'),
+        intervalSec: z
+          .number()
+          .positive()
+          .optional()
+          .default(2)
+          .describe('Seconds between sampled frames when atSec is omitted'),
+        maxFrames: z.number().int().min(1).max(60).optional().default(3),
+        format: z.enum(['jpg', 'png']).optional().default('jpg'),
+        width: z.number().int().min(120).max(1920).optional(),
+        outputDir: z.string().optional(),
+      },
+    },
+    async ({ inputPath, atSec, intervalSec, maxFrames, format, width, outputDir }) => {
+      try {
+        const expectedCount = typeof atSec === 'number' ? 1 : maxFrames;
+        if (expectedCount > 3) {
+          const gate = await requirePro(
+            `Extracting ${expectedCount} storyboard frames (Free limit: 3 frames)`
+          );
+          if (!gate.allowed) return fail(gate.upgradeMessage, { proRequired: true });
+        }
+
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_extract_frames');
+
+        const dir = await resolveSafeOutputDir(
+          outputDir,
+          input.path,
+          `${path.parse(input.path).name}-frames`
+        );
+        const baseName = path.parse(input.path).name;
+        const scalePart = width ? `,scale=${width}:-1` : '';
+
+        if (typeof atSec === 'number') {
+          const singleOut = path.join(dir, `${baseName}-frame.${format}`);
+          const vfArgs = width ? ['-vf', `scale=${width}:-1`] : [];
+          await execFileAsync(
+            ffmpeg,
+            [
+              '-y',
+              '-ss',
+              String(atSec),
+              '-i',
+              input.path,
+              ...vfArgs,
+              '-frames:v',
+              '1',
+              singleOut,
+            ],
+            { timeout: 60_000 }
+          );
+          const st = await fs.stat(singleOut);
+          return ok({
+            ok: true,
+            suiteApp: 'SolveMyMedia (solvemymedia.com)',
+            outputDir: dir,
+            frames: [{ path: singleOut, sizeFormatted: formatBytes(st.size) }],
+          });
+        }
+
+        const pattern = path.join(dir, `${baseName}-%03d.${format}`);
+        await execFileAsync(
+          ffmpeg,
+          [
+            '-y',
+            '-i',
+            input.path,
+            '-vf',
+            `fps=1/${intervalSec}${scalePart}`,
+            '-frames:v',
+            String(maxFrames),
+            pattern,
+          ],
+          { timeout: 120_000 }
+        );
+
+        const entries = (await fs.readdir(dir))
+          .filter((f) => f.startsWith(`${baseName}-`) && f.endsWith(`.${format}`))
+          .sort();
+        const frames = [];
+        for (const f of entries) {
+          const full = path.join(dir, f);
+          const st = await fs.stat(full);
+          frames.push({ path: full, sizeFormatted: formatBytes(st.size) });
+        }
+
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          outputDir: dir,
+          frameCount: frames.length,
+          frames,
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_audio_normalize',
+    {
+      title: 'Normalize Audio/Video Loudness (EBU R128)',
+      description:
+        'Normalize audio volume of a local MP3/WAV/M4A/MP4 file to broadcast EBU R128 loudness (-16 LUFS default) using local FFmpeg loudnorm filter.',
+      inputSchema: {
+        inputPath: z.string().describe('Local audio or video file path'),
+        targetLufs: z
+          .number()
+          .min(-24)
+          .max(-9)
+          .optional()
+          .default(-16)
+          .describe('Target integrated loudness in LUFS (-16 for YouTube/podcast, -14 for Spotify)'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, targetLufs, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_audio_normalize');
+
+        const ext = path.parse(input.path).ext || '.mp4';
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-normalized',
+          ext
+        );
+
+        try {
+          await execFileAsync(
+            ffmpeg,
+            [
+              '-y',
+              '-i',
+              input.path,
+              '-c:v',
+              'copy',
+              '-af',
+              `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11,aresample=48000`,
+              outPath,
+            ],
+            { timeout: 180_000 }
+          );
+        } catch (ffErr) {
+          // Pure digital silence can produce NaN/+-Inf inside loudnorm; fall back to dynaudnorm
+          const msg = `${ffErr?.stderr || ffErr?.message || ''}`;
+          if (/NaN|Invalid argument/i.test(msg)) {
+            await execFileAsync(
+              ffmpeg,
+              [
+                '-y',
+                '-i',
+                input.path,
+                '-c:v',
+                'copy',
+                '-af',
+                'dynaudnorm,aresample=48000',
+                outPath,
+              ],
+              { timeout: 180_000 }
+            );
+          } else {
+            throw ffErr;
+          }
+        }
+
+        const st = await fs.stat(outPath);
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          targetLufs,
+          outputPath: outPath,
+          outputBytes: st.size,
+          outputFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_concat',
+    {
+      title: 'Concatenate Multiple Audio or Video Clips',
+      description:
+        'Join 2 or more local audio or video clips in order via local FFmpeg concat demuxer. Free tier supports up to 2 clips; ThisMyOwn PRO unlocks unlimited clip concatenation.',
+      inputSchema: {
+        inputPaths: z
+          .array(z.string())
+          .min(2)
+          .describe('Ordered local media file paths (matching codec/resolution recommended)'),
+        reencode: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Re-encode streams if clips differ slightly; false uses fast lossless stream copy'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPaths, reencode, outputPath }) => {
+      let listPath = null;
+      try {
+        if (inputPaths.length > 2) {
+          const gate = await requirePro(
+            `Concatenating ${inputPaths.length} media clips (Free limit: 2 clips)`
+          );
+          if (!gate.allowed) return fail(gate.upgradeMessage, { proRequired: true });
+        }
+
+        const inputs = await resolveSafeInputs(inputPaths);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_concat');
+
+        const ext = path.parse(inputs[0].path).ext || '.mp4';
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          inputs[0].path,
+          '-concat',
+          ext
+        );
+
+        listPath = path.join(
+          path.dirname(outPath),
+          `.thismyown-concat-${Date.now()}.txt`
+        );
+        const listBody = inputs
+          .map((item) => `file '${item.path.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+          .join('\n');
+        await fs.writeFile(listPath, listBody, 'utf8');
+
+        const codecArgs = reencode
+          ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac']
+          : ['-c', 'copy'];
+
+        await execFileAsync(
+          ffmpeg,
+          ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, ...codecArgs, outPath],
+          { timeout: 300_000 }
+        );
+
+        const st = await fs.stat(outPath);
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          clipCount: inputs.length,
+          mode: reencode ? 'reencode' : 'stream-copy',
+          outputPath: outPath,
+          outputBytes: st.size,
+          outputFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      } finally {
+        if (listPath) {
+          await fs.unlink(listPath).catch(() => {});
+        }
       }
     }
   );

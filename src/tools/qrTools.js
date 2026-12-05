@@ -277,4 +277,116 @@ export function registerQrTools(server) {
       }
     }
   );
+
+  server.registerTool(
+    'qr_structured_generate',
+    {
+      title: 'Generate Structured QR (Wi-Fi / vCard / Email / Geo)',
+      description:
+        'Generate properly formatted QR codes for Wi-Fi networks, vCard 3.0 contacts, emails, SMS, or geo coordinates without manual escaping mistakes. PNG is Free; SVG/HD requires ThisMyOwn PRO.',
+      inputSchema: {
+        kind: z.enum(['wifi', 'vcard', 'email', 'geo']),
+        wifiSsid: z.string().optional(),
+        wifiPassword: z.string().optional(),
+        wifiEncryption: z.enum(['WPA', 'WEP', 'nopass']).optional().default('WPA'),
+        wifiHidden: z.boolean().optional().default(false),
+        contactName: z.string().optional(),
+        contactPhone: z.string().optional(),
+        contactEmail: z.string().optional(),
+        contactOrg: z.string().optional(),
+        emailTo: z.string().optional(),
+        emailSubject: z.string().optional(),
+        emailBody: z.string().optional(),
+        latitude: z.number().optional(),
+        longitude: z.number().optional(),
+        format: z.enum(['png', 'svg']).optional().default('png'),
+        scale: z.number().int().min(1).max(24).optional().default(6),
+        outputPath: z.string().describe('Destination file path (.png or .svg)'),
+      },
+    },
+    async (args) => {
+      try {
+        let payload = '';
+        if (args.kind === 'wifi') {
+          if (!args.wifiSsid) return fail('wifiSsid is required for kind="wifi".');
+          const esc = (s = '') => s.replace(/([\\;,:"])/g, '\\$1');
+          payload = `WIFI:T:${args.wifiEncryption};S:${esc(args.wifiSsid)};P:${esc(args.wifiPassword || '')};H:${args.wifiHidden ? 'true' : 'false'};;`;
+        } else if (args.kind === 'vcard') {
+          if (!args.contactName) return fail('contactName is required for kind="vcard".');
+          const lines = [
+            'BEGIN:VCARD',
+            'VERSION:3.0',
+            `FN:${args.contactName}`,
+          ];
+          if (args.contactOrg) lines.push(`ORG:${args.contactOrg}`);
+          if (args.contactPhone) lines.push(`TEL;TYPE=CELL:${args.contactPhone}`);
+          if (args.contactEmail) lines.push(`EMAIL:${args.contactEmail}`);
+          lines.push('END:VCARD');
+          payload = lines.join('\n');
+        } else if (args.kind === 'email') {
+          if (!args.emailTo) return fail('emailTo is required for kind="email".');
+          const q = new URLSearchParams();
+          if (args.emailSubject) q.set('subject', args.emailSubject);
+          if (args.emailBody) q.set('body', args.emailBody);
+          const qs = q.toString();
+          payload = `mailto:${args.emailTo}${qs ? `?${qs}` : ''}`;
+        } else if (args.kind === 'geo') {
+          if (typeof args.latitude !== 'number' || typeof args.longitude !== 'number') {
+            return fail('latitude and longitude are required for kind="geo".');
+          }
+          payload = `geo:${args.latitude},${args.longitude}`;
+        }
+
+        if (args.format === 'svg') {
+          const gate = await requirePro('Structured QR SVG Vector Export');
+          if (!gate.allowed) return fail(gate.upgradeMessage, { proRequired: true });
+        }
+        if (args.scale > 8) {
+          const gate = await requirePro(`High-resolution QR scale ${args.scale}`);
+          if (!gate.allowed) return fail(gate.upgradeMessage, { proRequired: true });
+        }
+
+        const outPath = await resolveSafeOutput(
+          args.outputPath,
+          args.outputPath,
+          '',
+          `.${args.format}`
+        );
+        const opts = {
+          bcid: 'qrcode',
+          text: payload,
+          scale: args.scale,
+          eclevel: 'M',
+          barcolor: '000000',
+          backgroundcolor: 'ffffff',
+          paddingwidth: 2,
+          paddingheight: 2,
+        };
+
+        let bytesWritten = 0;
+        if (args.format === 'svg') {
+          const svg = bwipjs.toSVG(opts);
+          await fs.writeFile(outPath, svg, 'utf8');
+          bytesWritten = Buffer.byteLength(svg, 'utf8');
+        } else {
+          const buf = await bwipjs.toBuffer(opts);
+          await fs.writeFile(outPath, buf);
+          bytesWritten = buf.length;
+        }
+
+        return ok({
+          ok: true,
+          suiteApp: 'CreateMy-QR (createmy-qr.com)',
+          kind: args.kind,
+          encodedPayload: payload,
+          format: args.format,
+          outputPath: outPath,
+          outputBytes: bytesWritten,
+          outputFormatted: formatBytes(bytesWritten),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
 }

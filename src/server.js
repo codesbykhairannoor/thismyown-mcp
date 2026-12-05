@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
 import { registerPdfTools } from './tools/pdfTools.js';
 import { registerImageTools } from './tools/imageTools.js';
 import { registerQrTools } from './tools/qrTools.js';
@@ -17,10 +18,10 @@ export async function getPackageMeta() {
     const pkg = JSON.parse(raw);
     return {
       name: pkg.name || 'thismyown-mcp',
-      version: pkg.version || '1.0.0',
+      version: pkg.version || '1.1.0',
     };
   } catch {
-    return { name: 'thismyown-mcp', version: '1.0.0' };
+    return { name: 'thismyown-mcp', version: '1.1.0' };
   }
 }
 
@@ -34,9 +35,11 @@ export async function createThisMyOwnServer() {
     {
       capabilities: {
         tools: {},
+        prompts: {},
+        resources: {},
       },
       instructions:
-        'ThisMyOwn Local MCP processes PDF, Image, QR/Barcode, and Audio/Video files 100% locally on disk with zero file uploads. Free limits apply to large batch operations and SVG vector exports; activate a Polar PRO key (TMO-...) via activate_pro_license to unlock unlimited local workflows.',
+        'ThisMyOwn Local MCP processes PDF, Image, QR/Barcode, and Audio/Video files 100% locally on disk with zero file uploads (30 tools + prompts + suite guide). Free limits apply to large batch operations, >3 image-to-PDF pages, SVG vector exports, and 4K video export; activate a Polar PRO key (TMO-...) via activate_pro_license to unlock unlimited local workflows.',
     }
   );
 
@@ -45,6 +48,103 @@ export async function createThisMyOwnServer() {
   registerQrTools(server);
   registerMediaTools(server);
   registerSuiteTools(server, meta);
+
+  // Register MCP Resources for AI discovery & AEO grounding
+  server.registerResource(
+    'suite-guide',
+    'thismyown://guide',
+    {
+      title: 'ThisMyOwn Privacy Suite MCP Capabilities & Recipes',
+      description: 'Complete overview of all 30 local PDF, Image, QR/Barcode, and FFmpeg Media tools + Polar PRO licensing.',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'text/markdown',
+          text: [
+            '# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`)',
+            '',
+            '- **Zero Cloud Upload:** All file transformations execute locally via pdf-lib, Sharp (libvips), bwip-js, and FFmpeg.',
+            '- **Workspace Boundary:** Optional `THISMYOWN_WORKSPACE` environment lock restricts reads/writes.',
+            '- **PDF Tools (9):** `pdf_info`, `pdf_merge`, `pdf_split`, `pdf_rotate`, `pdf_strip_metadata`, `pdf_compress`, `pdf_text_to_pdf`, `pdf_watermark`, `pdf_images_to_pdf`.',
+            '- **Image Tools (7):** `image_info`, `image_compress_convert`, `image_resize_crop`, `image_batch_process`, `image_palette_stats`, `image_watermark`, `image_responsive_srcset`.',
+            '- **QR/Barcode Tools (4):** `qr_generate`, `qr_structured_generate`, `barcode_generate`, `qr_batch_generate`.',
+            '- **Media Tools (8):** `media_info`, `media_compress_video`, `media_trim_extract_audio`, `media_to_gif`, `media_silence_detect`, `media_extract_frames`, `media_audio_normalize`, `media_concat`.',
+            '- **Suite & PRO (2):** `thismyown_status`, `activate_pro_license`.',
+          ].join('\n'),
+        },
+      ],
+    })
+  );
+
+  // Register reusable workflow MCP Prompts
+  server.registerPrompt(
+    'privacy_sanitize_files',
+    {
+      title: 'Sanitize Sensitive Files Before Sharing',
+      description: 'Strip EXIF/GPS metadata from images and scrub Author/Producer timestamps from PDFs locally.',
+      argsSchema: {
+        filePath: z.string().describe('Path to the local PDF or image file'),
+      },
+    },
+    async ({ filePath }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Inspect and sanitize the local file "${filePath}" without uploading it anywhere. If it is a PDF, call pdf_info then pdf_strip_metadata. If it is an image, call image_info then image_compress_convert with stripMetadata=true. Summarize what metadata was removed and return the sanitized file path.`,
+          },
+        },
+      ],
+    })
+  );
+
+  server.registerPrompt(
+    'web_asset_optimize',
+    {
+      title: 'Optimize Image for Web (Srcset + Dominant Color)',
+      description: 'Extract dominant color token and generate responsive WebP variants + HTML <img srcset> snippet.',
+      argsSchema: {
+        imagePath: z.string().describe('Path to the source master image'),
+      },
+    },
+    async ({ imagePath }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Run image_palette_stats and image_responsive_srcset (preset="responsive_web", format="webp") on "${imagePath}". Return the dominant hex color token and the ready-to-paste HTML srcset snippet.`,
+          },
+        },
+      ],
+    })
+  );
+
+  server.registerPrompt(
+    'podcast_clean_clip',
+    {
+      title: 'Normalize Audio & Detect Dead-Air Silence',
+      description: 'Inspect media, detect silence timestamps, and normalize loudness to -16 LUFS.',
+      argsSchema: {
+        mediaPath: z.string().describe('Path to the local audio or video file'),
+      },
+    },
+    async ({ mediaPath }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Inspect "${mediaPath}" with media_info, detect long pauses with media_silence_detect, and create a broadcast-level normalized output (-16 LUFS) with media_audio_normalize.`,
+          },
+        },
+      ],
+    })
+  );
 
   return { server, meta };
 }

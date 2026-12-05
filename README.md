@@ -1,18 +1,39 @@
-# ThisMyOwn MCP Server (`thismyown-mcp`)
+# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`)
 
-**100% Local-First Privacy Suite MCP Server** for AI assistants (Claude Desktop, Cursor, Windsurf, VS Code Copilot, Antigravity, Goose).
+[![CI](https://github.com/codesbykhairannoor/thismyown-mcp/actions/workflows/ci-publish.yml/badge.svg)](https://github.com/codesbykhairannoor/thismyown-mcp/actions/workflows/ci-publish.yml)
+[![npm version](https://img.shields.io/npm/v/thismyown-mcp?color=0ea5e9)](https://www.npmjs.com/package/thismyown-mcp)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![MCP Compatible](https://img.shields.io/badge/MCP-Tools%20%7C%20Prompts%20%7C%20Resources-6366f1)](https://modelcontextprotocol.io)
 
-Process **PDFs, Images, QR Codes, Barcodes, Video & Audio** directly on the user's machine with **zero cloud uploads** — powered by the engines behind the **ThisMyOwn Privacy Suite**:
-- **HandleMyFile** ([handlemyfile.com](https://handlemyfile.com)) — PDF merge, split, rotate, metadata scrub, structural/Ghostscript compress, text-to-PDF
-- **HelpMyIMG** ([helpmyimg.com](https://helpmyimg.com)) — WebP/AVIF/JPEG/PNG/TIFF compression & conversion via native `libvips` (`sharp`), EXIF privacy strip, resize/crop, batch optimize
-- **CreateMy-QR** ([createmy-qr.com](https://createmy-qr.com)) — Local PNG/SVG QR codes, 12+ retail/industrial barcodes (Code128, EAN-13, UPC-A, DataMatrix, PDF417, Aztec), batch generator
-- **SolveMyMedia** ([solvemymedia.com](https://solvemymedia.com)) — FFmpeg/FFprobe local video compression, audio extraction, clip trimming, and palette-optimized GIF conversion
+> **TL;DR (For Humans & AI Agents):** `thismyown-mcp` is an all-in-one, **100% local-first, zero-upload Model Context Protocol (MCP) server** with **30 tools, 3 workflow prompts, and 1 resource guide**. It gives Claude Desktop, Cursor, Windsurf, VS Code Copilot, Antigravity, and Codex CLI direct local superpowers for **PDF manipulation, WebP/AVIF/srcset image optimization, QR & industrial barcodes, and FFmpeg audio/video engineering** — without uploading a single byte to the cloud.
+
+Built on the engines behind the **ThisMyOwn Privacy Suite**:
+- **[HandleMyFile](https://handlemyfile.com)** — Local PDF merge, split, rotate, metadata scrub, stream/Ghostscript compress, watermarks, page numbers, images-to-PDF, text-to-PDF
+- **[HelpMyIMG](https://helpmyimg.com)** — Native `libvips` (`sharp`) WebP/AVIF/JPEG/PNG/TIFF compression, EXIF/GPS stripping, resize/crop, watermarks, dominant color palettes, responsive `<img srcset>` & favicon packs
+- **[CreateMy-QR](https://createmy-qr.com)** — Local PNG/SVG QR codes, structured Wi-Fi / vCard / Email / Geo QR builders, and 12 retail/industrial barcode symbologies
+- **[SolveMyMedia](https://solvemymedia.com)** — Local FFmpeg/FFprobe video compression, audio extraction, silence detection, storyboard frame extraction, EBU R128 loudness normalization, clip concatenation, and palettegen GIFs
+
+---
+
+## Why `thismyown-mcp` vs Single-Purpose / Cloud MCPs?
+
+| Capability | `thismyown-mcp` | Typical Single-Domain MCPs (e.g., FFmpeg-only wrappers) | Cloud API MCPs |
+|---|---|---|---|
+| **All-in-One Local Media** | PDF + Image + QR/Barcode + Video/Audio (**30 tools**) | Usually Video/FFmpeg only | Separate paid APIs |
+| **Zero Cloud Upload** | **Yes** (100% local disk) | Yes | No (uploads sensitive user files) |
+| **Native Image Speed (`libvips`)** | **Yes** via `sharp` (WebP, AVIF, EXIF strip, `srcset`, palettes) | No (uses heavy FFmpeg for images or none) | Cloud rate limits |
+| **AI Frontend Helpers** | `<img srcset>` HTML + favicon packs + dominant hex color | No | No |
+| **Podcast & Creator Tools** | `media_silence_detect` + EBU R128 `-16 LUFS` normalize + storyboard frames | Basic trim/transcode only | Cloud billing per minute |
+| **Structured Security Guard** | Optional `THISMYOWN_WORKSPACE` lock + zero-shell `execFile` | Often raw shell commands | External API keys required |
+| **AI Discoverability** | Built-in MCP Prompts + `thismyown://guide` + `llms.txt` + `server.json` | Basic tool list | Proprietary |
 
 ---
 
 ## Quick Start (Zero Repo Clone)
 
-### 1. Claude Desktop / Cursor / Windsurf / Antigravity Config
+### Claude Desktop / Cursor / Windsurf / Antigravity
+
+Add to `claude_desktop_config.json`, `.cursor/mcp.json`, or your MCP client config:
 
 ```json
 {
@@ -21,6 +42,7 @@ Process **PDFs, Images, QR Codes, Barcodes, Video & Audio** directly on the user
       "command": "npx",
       "args": ["-y", "thismyown-mcp"],
       "env": {
+        "THISMYOWN_WORKSPACE": "",
         "THISMYOWN_LICENSE_KEY": ""
       }
     }
@@ -28,55 +50,118 @@ Process **PDFs, Images, QR Codes, Barcodes, Video & Audio** directly on the user
 }
 ```
 
-### 2. Optional: Activate Your Unified PRO Pass (`TMO-...`)
+### VS Code Copilot (`.vscode/mcp.json`)
 
-Free tier includes single-file PDF/Image/QR/Media tools out of the box.  
-One **ThisMyOwn PRO License Key** (from [handlemyfile.com/pricing](https://handlemyfile.com/pricing) or [createmy-qr.com/pricing](https://createmy-qr.com/pricing)) unlocks unlimited batch processing, SVG vector exports, and 4K media mastering across **all 4 websites + this local MCP**:
+```json
+{
+  "servers": {
+    "thismyown": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "thismyown-mcp"]
+    }
+  }
+}
+```
+
+### Run Directly from GitHub (Alternative)
+
+```json
+{
+  "mcpServers": {
+    "thismyown": {
+      "command": "npx",
+      "args": ["-y", "github:codesbykhairannoor/thismyown-mcp"]
+    }
+  }
+}
+```
+
+---
+
+## Optional: Unified ThisMyOwn PRO Pass (`TMO-...`)
+
+All core single-file tools are **Free** with zero account needed.  
+One **ThisMyOwn PRO Key** ([handlemyfile.com/pricing](https://handlemyfile.com/pricing) or [createmy-qr.com/pricing](https://createmy-qr.com/pricing)) unlocks unlimited batch operations, SVG vector exports, >3 images-to-PDF, and 4K video export across **all 4 websites + this local MCP**:
 
 ```bash
 npx -y thismyown-mcp activate TMO-YOUR-LICENSE-KEY
 ```
 
-Or ask your AI assistant directly:
-> *"Activate my ThisMyOwn PRO license key `TMO-...`"*
-
-License keys are verified directly against Polar.sh's public Customer Portal validation endpoint and cached locally at `~/.thismyown/license.json` (with 7-day offline grace support).
+Or tell your AI assistant: *"Activate my ThisMyOwn PRO license key `TMO-...`"* (`activate_pro_license`).  
+Verified against Polar.sh's public Customer Portal API and cached locally at `~/.thismyown/license.json` with a **7-day offline grace period**.
 
 ---
 
-## Available MCP Tools (20 Tools)
+## Complete Tool Reference (30 Tools)
 
-| Category | Tool Name | Description | Tier |
-|---|---|---|---|
-| **PDF** | `pdf_info` | Inspect page count, sizes & metadata | Free |
-| **PDF** | `pdf_merge` | Merge PDFs locally (`<=3` Free / Unlimited PRO) | Free + PRO |
-| **PDF** | `pdf_split` | Extract ranges or split 1 PDF per page (`<=10p` Free) | Free + PRO |
-| **PDF** | `pdf_rotate` | Rotate pages 90/180/270 degrees | Free |
-| **PDF** | `pdf_strip_metadata` | Scrub Author/Creator/Dates for privacy | Free |
-| **PDF** | `pdf_compress` | Compact streams or run local Ghostscript preset | Free |
-| **PDF** | `pdf_text_to_pdf` | Generate clean A4 PDF from text | Free |
-| **Image** | `image_info` | Inspect dimensions, format & EXIF flags | Free |
-| **Image** | `image_compress_convert` | Convert/compress WebP/AVIF/JPEG/PNG/TIFF + strip EXIF | Free |
-| **Image** | `image_resize_crop` | Resize, crop, rotate, grayscale | Free |
-| **Image** | `image_batch_process` | Batch optimize folder (`<=2` Free / Unlimited PRO) | Free + PRO |
-| **QR / Barcode** | `qr_generate` | Generate QR code (`PNG` Free / `SVG` & HD PRO) | Free + PRO |
-| **QR / Barcode** | `barcode_generate` | 12+ barcode symbologies (`PNG` Free / `SVG` PRO) | Free + PRO |
-| **QR / Barcode** | `qr_batch_generate` | Batch QR codes (`<=3` Free / Unlimited PRO) | Free + PRO |
-| **Audio / Video** | `media_info` | Inspect streams/codecs via local FFprobe | Free |
-| **Audio / Video** | `media_compress_video` | Compress H.264/AAC MP4 (`<=1080p` Free / 4K PRO) | Free + PRO |
-| **Audio / Video** | `media_trim_extract_audio` | Extract MP3/M4A/WAV/OGG or trim clip | Free |
-| **Audio / Video** | `media_to_gif` | Convert clip to palettegen animated GIF | Free |
-| **Suite** | `thismyown_status` | Check local engines, FFmpeg path & PRO tier | Free |
-| **Suite** | `activate_pro_license` | Verify & save Polar PRO key (`TMO-...`) | Free |
+### PDF Tools (9) — HandleMyFile Engine
+| Tool | Purpose | Tier |
+|---|---|---|
+| `pdf_info` | Inspect page count, dimensions, encryption & metadata | Free |
+| `pdf_merge` | Merge PDFs locally (`<=3` Free / Unlimited PRO) | Free + PRO |
+| `pdf_split` | Extract ranges or split 1 PDF per page (`<=10p` Free / Unlimited PRO) | Free + PRO |
+| `pdf_rotate` | Rotate all/selected pages 90, 180, or 270 degrees | Free |
+| `pdf_strip_metadata` | Scrub Author, Creator, Producer & timestamps for privacy | Free |
+| `pdf_compress` | Compact object streams or run Ghostscript DPI presets | Free |
+| `pdf_text_to_pdf` | Generate paginated A4 PDF from text | Free |
+| `pdf_watermark` | Stamp diagonal text watermarks & bottom-right page numbers | Free |
+| `pdf_images_to_pdf` | Combine PNG/JPEG/WebP/TIFF images into PDF (`<=3` Free / Unlimited PRO) | Free + PRO |
+
+### Image Tools (7) — HelpMyIMG (`sharp` / `libvips`)
+| Tool | Purpose | Tier |
+|---|---|---|
+| `image_info` | Inspect dimensions, color space, alpha & EXIF/XMP/IPTC flags | Free |
+| `image_compress_convert` | Convert/compress WebP, AVIF, JPEG, PNG, TIFF + strip EXIF/GPS | Free |
+| `image_resize_crop` | Resize, extract crop region, rotate & grayscale | Free |
+| `image_batch_process` | Batch optimize folder (`<=2` files Free / Unlimited PRO) | Free + PRO |
+| `image_palette_stats` | Extract dominant hex/RGB color, entropy & channel stats | Free |
+| `image_watermark` | Overlay SVG text badge or local logo PNG/WebP | Free |
+| `image_responsive_srcset` | Generate WebP/AVIF `<img srcset>` bundle or favicon pack (`<=3` sizes Free) | Free + PRO |
+
+### QR & Barcode Tools (4) — CreateMy-QR Engine
+| Tool | Purpose | Tier |
+|---|---|---|
+| `qr_generate` | Custom QR code (`PNG <= scale 8` Free / `SVG` & HD PRO) | Free + PRO |
+| `qr_structured_generate` | Guided `wifi`, `vcard`, `email`, or `geo` QR payloads (`PNG` Free / `SVG` PRO) | Free + PRO |
+| `barcode_generate` | Code128, EAN-13, UPC-A, DataMatrix, PDF417, Aztec, ITF-14 (`PNG` Free / `SVG` PRO) | Free + PRO |
+| `qr_batch_generate` | Generate multiple QR files (`<=3` Free / Unlimited PRO) | Free + PRO |
+
+### Audio & Video Tools (8) — SolveMyMedia (Local FFmpeg / FFprobe)
+| Tool | Purpose | Tier |
+|---|---|---|
+| `media_info` | Inspect codecs, duration, resolution & bitrate | Free |
+| `media_compress_video` | H.264/AAC compression (`<=1080p` Free / 4K `>1920px` PRO) | Free + PRO |
+| `media_trim_extract_audio` | Lossless clip trim or extract MP3/M4A/WAV/OGG | Free |
+| `media_to_gif` | Two-pass Lanczos `palettegen` animated GIF | Free |
+| `media_silence_detect` | Return structured silence timestamps (`startSec`, `endSec`, `durationSec`) | Free |
+| `media_extract_frames` | Extract single frame or storyboard frames (`<=3` Free / Unlimited PRO) | Free + PRO |
+| `media_audio_normalize` | EBU R128 broadcast loudness normalization (`-16 LUFS`) | Free |
+| `media_concat` | Concatenate multiple audio/video clips (`<=2` Free / Unlimited PRO) | Free + PRO |
+
+### Suite & Built-in MCP Workflows
+- **Suite Tools:** `thismyown_status`, `activate_pro_license`
+- **MCP Prompts:** `privacy_sanitize_files`, `web_asset_optimize`, `podcast_clean_clip`
+- **MCP Resource:** `thismyown://guide`
 
 ---
 
-## Security Controls
+## Frequently Asked Questions (FAQ)
 
-- **Optional Workspace Lock:** Set `THISMYOWN_WORKSPACE=/path/to/folder` in `env` to restrict all local reads and writes strictly inside that folder.
-- **No Shell Interpolation:** Local FFmpeg/FFprobe and Ghostscript invocations use `execFile` argument arrays (`shell: false`).
-- **Zero Cloud Upload:** Files never leave your computer.
+**Do my files ever leave my computer?**  
+No. All 30 tools operate strictly on your local filesystem using `pdf-lib`, `sharp` (`libvips`), `bwip-js`, and local `ffmpeg`/`ffprobe` binaries.
+
+**Do I need to install FFmpeg first?**  
+Only for the 8 `media_*` audio/video tools. All **22 PDF, Image, QR, Barcode, and Suite tools** work immediately out of the box with zero external system dependencies. If FFmpeg is not installed yet (`winget install Gyan.FFmpeg` / `brew install ffmpeg`), you can also use the browser WASM app at [solvemymedia.com](https://solvemymedia.com).
+
+**How do I lock the server to one safe project directory?**  
+Set `THISMYOWN_WORKSPACE=/absolute/path/to/folder` in the MCP `env` configuration. Any read or write outside that directory is blocked.
+
+**Are there machine-readable docs for AI agents?**  
+Yes — see [`llms.txt`](./llms.txt), [`llms-full.txt`](./llms-full.txt), [`server.json`](./server.json), and [`glama.json`](./glama.json).
+
+---
 
 ## License
 
-MIT © [ThisMyOwn](https://handlemyfile.com)
+MIT © [ThisMyOwn Privacy Suite](https://handlemyfile.com)

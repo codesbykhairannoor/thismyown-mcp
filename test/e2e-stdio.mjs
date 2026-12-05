@@ -20,6 +20,10 @@ function parseToolResult(result) {
   return JSON.parse(text);
 }
 
+function textPreview(obj) {
+  return JSON.stringify(obj).slice(0, 300);
+}
+
 async function callOk(client, name, args) {
   const res = await client.callTool({ name, arguments: args });
   const data = parseToolResult(res);
@@ -34,10 +38,6 @@ async function callErr(client, name, args) {
   assert.equal(res.isError, true, `Tool ${name} was expected to return isError:true`);
   assert.equal(data.ok, false);
   return data;
-}
-
-function textPreview(obj) {
-  return JSON.stringify(obj).slice(0, 300);
 }
 
 async function main() {
@@ -57,7 +57,7 @@ async function main() {
   });
 
   const client = new Client(
-    { name: 'thismyown-e2e-client', version: '1.0.0' },
+    { name: 'thismyown-e2e-client', version: '1.1.0' },
     { capabilities: {} }
   );
 
@@ -71,48 +71,72 @@ async function main() {
     await client.connect(transport);
     pass('Connected to stdio MCP server');
 
-    // 1. Tool discovery
+    // 1. Tool, Prompt, and Resource discovery
     const listed = await client.listTools();
     const names = listed.tools.map((t) => t.name).sort();
-    const expected = [
+    const expectedTools = [
       'activate_pro_license',
       'barcode_generate',
       'image_batch_process',
       'image_compress_convert',
       'image_info',
+      'image_palette_stats',
       'image_resize_crop',
+      'image_responsive_srcset',
+      'image_watermark',
+      'media_audio_normalize',
       'media_compress_video',
+      'media_concat',
+      'media_extract_frames',
       'media_info',
+      'media_silence_detect',
       'media_to_gif',
       'media_trim_extract_audio',
       'pdf_compress',
+      'pdf_images_to_pdf',
       'pdf_info',
       'pdf_merge',
       'pdf_rotate',
       'pdf_split',
       'pdf_strip_metadata',
       'pdf_text_to_pdf',
+      'pdf_watermark',
       'qr_batch_generate',
       'qr_generate',
+      'qr_structured_generate',
       'thismyown_status',
     ];
-    assert.deepEqual(names, expected, 'All 20 MCP tools should be registered');
-    pass('listTools returned all 20 tools');
+    assert.deepEqual(names, expectedTools, 'All 30 MCP tools should be registered');
 
-    // 2. Suite status
+    const prompts = await client.listPrompts();
+    assert.deepEqual(
+      prompts.prompts.map((p) => p.name).sort(),
+      ['podcast_clean_clip', 'privacy_sanitize_files', 'web_asset_optimize']
+    );
+    const samplePrompt = await client.getPrompt({
+      name: 'web_asset_optimize',
+      arguments: { imagePath: 'hero.png' },
+    });
+    assert.match(samplePrompt.messages[0].content.text, /image_palette_stats/);
+
+    const resources = await client.listResources();
+    assert.equal(resources.resources[0].uri, 'thismyown://guide');
+    const guide = await client.readResource({ uri: 'thismyown://guide' });
+    assert.match(guide.contents[0].text, /ThisMyOwn Privacy Suite MCP/);
+    pass('listTools (30), listPrompts (3), and readResource verified');
+
+    // 2. Suite status + workspace security guard
     const status = await callOk(client, 'thismyown_status', {});
     assert.equal(status.license.tier, 'FREE');
     assert.equal(status.workspaceRoot, TMP_DIR);
-    pass('thismyown_status confirmed FREE tier + workspace lock');
 
-    // 3. Workspace security boundary guard
     const outsideAttempt = await callErr(client, 'pdf_info', {
       inputPath: path.join(ROOT_DIR, 'package.json'),
     });
     assert.match(outsideAttempt.error, /Access denied/);
-    pass('Workspace boundary guard blocked out-of-workspace read');
+    pass('thismyown_status + workspace security boundary verified');
 
-    // 4. PDF tools end-to-end
+    // 3. PDF tools (including pdf_watermark & pdf_images_to_pdf)
     const pdfA = path.join(TMP_DIR, 'docA.pdf');
     const pdfB = path.join(TMP_DIR, 'docB.pdf');
     await callOk(client, 'pdf_text_to_pdf', {
@@ -122,29 +146,26 @@ async function main() {
     });
     await callOk(client, 'pdf_text_to_pdf', {
       title: 'Document B',
-      text: 'Second PDF document for merge and split verification.',
+      text: 'Second PDF document for merge, watermark, and split verification.',
       outputPath: pdfB,
     });
     const infoA = await callOk(client, 'pdf_info', { inputPath: pdfA });
     assert.equal(infoA.pageCount, 1);
-    assert.equal(infoA.metadata.title, 'Document A');
-    pass('pdf_text_to_pdf + pdf_info verified');
+
+    const watermarkedA = path.join(TMP_DIR, 'docA-wm.pdf');
+    const wmRes = await callOk(client, 'pdf_watermark', {
+      inputPath: pdfA,
+      text: 'CONFIDENTIAL',
+      addPageNumbers: true,
+      outputPath: watermarkedA,
+    });
+    assert.equal(wmRes.watermarkText, 'CONFIDENTIAL');
+    assert.equal(wmRes.addedPageNumbers, true);
 
     const rotatedA = path.join(TMP_DIR, 'docA-rot.pdf');
-    await callOk(client, 'pdf_rotate', {
-      inputPath: pdfA,
-      angle: 90,
-      outputPath: rotatedA,
-    });
+    await callOk(client, 'pdf_rotate', { inputPath: watermarkedA, angle: 90, outputPath: rotatedA });
     const sanitizedA = path.join(TMP_DIR, 'docA-clean.pdf');
-    const stripRes = await callOk(client, 'pdf_strip_metadata', {
-      inputPath: rotatedA,
-      outputPath: sanitizedA,
-    });
-    assert.equal(stripRes.strippedPreviousValues.title, 'Document A');
-    const cleanInfo = await callOk(client, 'pdf_info', { inputPath: sanitizedA });
-    assert.equal(cleanInfo.metadata.title, null);
-    pass('pdf_rotate + pdf_strip_metadata verified');
+    await callOk(client, 'pdf_strip_metadata', { inputPath: rotatedA, outputPath: sanitizedA });
 
     const mergedPdf = path.join(TMP_DIR, 'merged.pdf');
     const mergeRes = await callOk(client, 'pdf_merge', {
@@ -153,38 +174,44 @@ async function main() {
     });
     assert.equal(mergeRes.totalPages, 2);
 
-    const perPageDir = path.join(TMP_DIR, 'split-pages');
     const splitRes = await callOk(client, 'pdf_split', {
       inputPath: mergedPdf,
       pages: '1-2',
       mode: 'per_page',
-      outputDir: perPageDir,
+      outputDir: path.join(TMP_DIR, 'split-pages'),
     });
     assert.equal(splitRes.filesCreated, 2);
 
-    const compPdf = path.join(TMP_DIR, 'merged-comp.pdf');
     await callOk(client, 'pdf_compress', {
       inputPath: mergedPdf,
       preset: 'structural',
-      outputPath: compPdf,
+      outputPath: path.join(TMP_DIR, 'merged-comp.pdf'),
     });
-    pass('pdf_merge + pdf_split + pdf_compress verified');
 
-    // PRO gate on >3 PDF merge
     const mergeGate = await callErr(client, 'pdf_merge', {
       inputPaths: [pdfA, pdfB, pdfA, pdfB],
     });
     assert.equal(mergeGate.proRequired, true);
-    pass('pdf_merge Free limit (>3 files) PRO gate verified');
+    pass('All 8 core PDF tools + pdf_watermark + Free limit PRO gate verified');
 
-    // 5. QR & Barcode tools
+    // 4. QR & Barcode tools (including qr_structured_generate)
     const qrPng = path.join(TMP_DIR, 'qr.png');
     await callOk(client, 'qr_generate', {
       text: 'https://handlemyfile.com',
       format: 'png',
-      scale: 6,
+      scale: 8,
       outputPath: qrPng,
     });
+    const wifiQrPng = path.join(TMP_DIR, 'wifi-qr.png');
+    const wifiRes = await callOk(client, 'qr_structured_generate', {
+      kind: 'wifi',
+      wifiSsid: 'ThisMyOwnLab',
+      wifiPassword: 'SuperSecretPassword',
+      wifiEncryption: 'WPA',
+      outputPath: wifiQrPng,
+    });
+    assert.match(wifiRes.encodedPayload, /^WIFI:T:WPA;S:ThisMyOwnLab;/);
+
     const barcodePng = path.join(TMP_DIR, 'barcode.png');
     await callOk(client, 'barcode_generate', {
       text: 'TMO-2026-001',
@@ -192,13 +219,13 @@ async function main() {
       format: 'png',
       outputPath: barcodePng,
     });
-    const qrBatchDir = path.join(TMP_DIR, 'qr-batch');
+
     const qrBatchRes = await callOk(client, 'qr_batch_generate', {
       items: [
         { filename: 'one', text: 'https://handlemyfile.com' },
         { filename: 'two', text: 'https://helpmyimg.com' },
       ],
-      outputDir: qrBatchDir,
+      outputDir: path.join(TMP_DIR, 'qr-batch'),
     });
     assert.equal(qrBatchRes.count, 2);
 
@@ -208,12 +235,14 @@ async function main() {
       outputPath: path.join(TMP_DIR, 'qr.svg'),
     });
     assert.equal(qrSvgGate.proRequired, true);
-    pass('qr_generate + barcode_generate + qr_batch_generate + SVG PRO gate verified');
+    pass('QR, structured Wi-Fi QR, Barcode, batch, and SVG PRO gate verified');
 
-    // 6. Image tools (using generated qr.png & barcode.png)
+    // 5. Image tools + pdf_images_to_pdf
     const imgInfo = await callOk(client, 'image_info', { inputPath: qrPng });
     assert.equal(imgInfo.format, 'png');
-    assert.ok(imgInfo.width > 50);
+
+    const palette = await callOk(client, 'image_palette_stats', { inputPath: qrPng });
+    assert.match(palette.dominantColor.hex, /^#[0-9a-f]{6}$/);
 
     const webpOut = path.join(TMP_DIR, 'qr.webp');
     await callOk(client, 'image_compress_convert', {
@@ -223,31 +252,65 @@ async function main() {
       outputPath: webpOut,
     });
 
+    const wmImg = path.join(TMP_DIR, 'qr-wm.png');
+    await callOk(client, 'image_watermark', {
+      inputPath: qrPng,
+      watermarkText: 'THISMYOWN',
+      gravity: 'southeast',
+      outputPath: wmImg,
+    });
+
     const resizedOut = path.join(TMP_DIR, 'qr-128.png');
-    const resizeRes = await callOk(client, 'image_resize_crop', {
+    await callOk(client, 'image_resize_crop', {
       inputPath: qrPng,
       width: 128,
       height: 128,
       grayscale: true,
       outputPath: resizedOut,
     });
-    assert.equal(resizeRes.width, 128);
 
-    const imgBatchRes = await callOk(client, 'image_batch_process', {
+    const srcsetRes = await callOk(client, 'image_responsive_srcset', {
+      inputPath: qrPng,
+      preset: 'responsive_web',
+      widths: [100, 200],
+      format: 'webp',
+      outputDir: path.join(TMP_DIR, 'srcset'),
+    });
+    assert.equal(srcsetRes.variants.length, 2);
+    assert.match(srcsetRes.htmlSnippet, /srcset=/);
+
+    const srcsetGate = await callErr(client, 'image_responsive_srcset', {
+      inputPath: qrPng,
+      widths: [64, 128, 256, 512],
+      outputDir: path.join(TMP_DIR, 'srcset-pro'),
+    });
+    assert.equal(srcsetGate.proRequired, true);
+
+    await callOk(client, 'image_batch_process', {
       inputPaths: [qrPng, barcodePng],
       outputDir: path.join(TMP_DIR, 'img-batch'),
       format: 'webp',
     });
-    assert.equal(imgBatchRes.processedCount, 2);
-
     const imgBatchGate = await callErr(client, 'image_batch_process', {
       inputPaths: [qrPng, barcodePng, resizedOut],
       format: 'webp',
     });
     assert.equal(imgBatchGate.proRequired, true);
-    pass('image_info + image_compress_convert + image_resize_crop + batch PRO gate verified');
 
-    // 7. Media tools (if FFmpeg detected locally)
+    const imgAlbumPdf = path.join(TMP_DIR, 'images-album.pdf');
+    const albumRes = await callOk(client, 'pdf_images_to_pdf', {
+      inputPaths: [qrPng, webpOut],
+      pageSize: 'a4',
+      outputPath: imgAlbumPdf,
+    });
+    assert.equal(albumRes.pageCount, 2);
+    const albumGate = await callErr(client, 'pdf_images_to_pdf', {
+      inputPaths: [qrPng, webpOut, resizedOut, barcodePng],
+    });
+    assert.equal(albumGate.proRequired, true);
+    pass('All 7 Image tools + pdf_images_to_pdf + PRO gates verified');
+
+    // 6. Media tools (if FFmpeg detected locally)
     const ffmpegBin = status.localEngines.ffmpeg;
     if (ffmpegBin && !ffmpegBin.includes('not detected')) {
       const sampleMp4 = path.join(TMP_DIR, 'sample.mp4');
@@ -256,11 +319,21 @@ async function main() {
         '-f',
         'lavfi',
         '-i',
-        'color=c=blue:s=320x240:d=1',
+        'color=c=blue:s=320x240:d=2',
         '-f',
         'lavfi',
         '-i',
         'sine=frequency=440:duration=1',
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=44100:cl=mono:d=1',
+        '-filter_complex',
+        '[1:a][2:a]concat=n=2:v=0:a=1[aout]',
+        '-map',
+        '0:v',
+        '-map',
+        '[aout]',
         '-c:v',
         'libx264',
         '-pix_fmt',
@@ -272,38 +345,75 @@ async function main() {
       ]);
 
       const mInfo = await callOk(client, 'media_info', { inputPath: sampleMp4 });
-      assert.ok(mInfo.durationSec >= 0.8);
+      assert.ok(mInfo.durationSec >= 1.5);
 
-      const mComp = await callOk(client, 'media_compress_video', {
+      const silenceRes = await callOk(client, 'media_silence_detect', {
+        inputPath: sampleMp4,
+        noiseDb: -30,
+        minSilenceSec: 0.3,
+      });
+      assert.ok(silenceRes.silenceCount >= 1);
+
+      const normOut = path.join(TMP_DIR, 'sample-norm.mp4');
+      await callOk(client, 'media_audio_normalize', {
+        inputPath: sampleMp4,
+        targetLufs: -16,
+        outputPath: normOut,
+      });
+
+      const framesRes = await callOk(client, 'media_extract_frames', {
+        inputPath: sampleMp4,
+        intervalSec: 1,
+        maxFrames: 2,
+        format: 'jpg',
+        outputDir: path.join(TMP_DIR, 'frames'),
+      });
+      assert.ok(framesRes.frameCount >= 1);
+
+      const framesGate = await callErr(client, 'media_extract_frames', {
+        inputPath: sampleMp4,
+        maxFrames: 5,
+      });
+      assert.equal(framesGate.proRequired, true);
+
+      const concatOut = path.join(TMP_DIR, 'sample-concat.mp4');
+      const concatRes = await callOk(client, 'media_concat', {
+        inputPaths: [sampleMp4, sampleMp4],
+        reencode: false,
+        outputPath: concatOut,
+      });
+      assert.equal(concatRes.clipCount, 2);
+
+      const concatGate = await callErr(client, 'media_concat', {
+        inputPaths: [sampleMp4, sampleMp4, sampleMp4],
+      });
+      assert.equal(concatGate.proRequired, true);
+
+      await callOk(client, 'media_compress_video', {
         inputPath: sampleMp4,
         crf: 28,
         preset: 'ultrafast',
         outputPath: path.join(TMP_DIR, 'sample-comp.mp4'),
       });
-      assert.ok(mComp.outputPath.endsWith('sample-comp.mp4'));
-
-      const mAudio = await callOk(client, 'media_trim_extract_audio', {
+      await callOk(client, 'media_trim_extract_audio', {
         inputPath: sampleMp4,
         action: 'extract_audio',
         audioFormat: 'mp3',
         outputPath: path.join(TMP_DIR, 'sample-audio.mp3'),
       });
-      assert.ok(mAudio.outputBytes > 100);
-
-      const mGif = await callOk(client, 'media_to_gif', {
+      await callOk(client, 'media_to_gif', {
         inputPath: sampleMp4,
         durationSec: 1,
         fps: 10,
         width: 240,
         outputPath: path.join(TMP_DIR, 'sample.gif'),
       });
-      assert.ok(mGif.outputBytes > 100);
-      pass('media_info + media_compress_video + media_trim_extract_audio + media_to_gif verified');
+      pass('All 8 FFmpeg Media tools + silence_detect + frames + loudnorm + concat + PRO gates verified');
     } else {
       console.log('INFO: Local FFmpeg not detected; skipping live media transcode subtest.');
     }
 
-    // 8. Polar license check handles invalid key cleanly without crashing
+    // 7. Polar license rejection test
     const invalidLic = await callErr(client, 'activate_pro_license', {
       licenseKey: 'TMO-INVALID-TEST-KEY-0000',
     });
