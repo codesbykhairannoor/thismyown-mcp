@@ -1,6 +1,7 @@
 {
   "name": "thismyown-mcp",
-  "version": "1.3.0",
+  "mcpName": "io.github.codesbykhairannoor/thismyown-mcp",
+  "version": "1.3.1",
   "description": "100% local-first, zero-upload MCP server (30 tools + prompts) for Claude, Cursor, Windsurf, VS Code & Antigravity: merge/split/watermark/compress PDFs, convert WebP/AVIF & generate responsive srcset via libvips, build structured QR & industrial barcodes, and edit/normalize/detect-silence/concat video & audio via FFmpeg.",
   "type": "module",
   "main": "src/server.js",

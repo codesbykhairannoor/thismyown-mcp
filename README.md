@@ -166,6 +166,11 @@ Yes — see [`llms.txt`](./llms.txt), [`llms-full.txt`](./llms-full.txt), [`serv
 
 ---
 
+## Directory & Inspector Listings
+
+- **Official MCP Registry:** `io.github.codesbykhairannoor/thismyown-mcp`
+- **Glama MCP Directory:** Browse `thismyown-mcp` tools, check quality scores, and inspect live at [glama.ai/mcp/servers/@codesbykhairannoor/thismyown-mcp](https://glama.ai/mcp/servers/@codesbykhairannoor/thismyown-mcp) ([MCP Inspector](https://glama.ai/mcp/inspector)).
+
 ## License
 
 MIT © [ThisMyOwn Privacy Suite](https://handlemyfile.com)
