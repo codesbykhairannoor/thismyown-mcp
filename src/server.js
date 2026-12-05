@@ -39,7 +39,7 @@ export async function createThisMyOwnServer() {
         resources: {},
       },
       instructions:
-        'ThisMyOwn Local MCP processes PDF, Image, QR/Barcode, and Audio/Video files 100% locally on disk with zero file uploads (30 tools + prompts + suite guide). Free limits apply to large batch operations, >3 image-to-PDF pages, SVG vector exports, and 4K video export; activate a Polar PRO key (TMO-...) via activate_pro_license to unlock unlimited local workflows.',
+        'ThisMyOwn Local MCP processes PDF, Image, QR/Barcode, and Audio/Video files 100% locally on disk with zero file uploads (48 tools + 3 prompts + suite guide). Free limits apply to large batch operations, >10p PDF text extraction, >3 image-to-PDF pages, SVG vector exports, and 4K video export; use login_thismyown (1-click browser login) or activate_pro_license (TMO-...) to unlock unlimited local workflows.',
     }
   );
 
@@ -55,7 +55,7 @@ export async function createThisMyOwnServer() {
     'thismyown://guide',
     {
       title: 'ThisMyOwn Privacy Suite MCP Capabilities & Recipes',
-      description: 'Complete overview of all 30 local PDF, Image, QR/Barcode, and FFmpeg Media tools + Polar PRO licensing.',
+      description: 'Complete overview of all 48 local PDF, Image, QR/Barcode, and FFmpeg Media tools + 1-click PRO login.',
       mimeType: 'text/markdown',
     },
     async (uri) => ({
@@ -66,13 +66,13 @@ export async function createThisMyOwnServer() {
           text: [
             '# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`)',
             '',
-            '- **Zero Cloud Upload:** All file transformations execute locally via pdf-lib, Sharp (libvips), bwip-js, and FFmpeg.',
+            '- **Zero Cloud Upload:** All file transformations execute locally via pdf-lib, unpdf, Sharp (libvips), bwip-js, jsQR, and FFmpeg (`-protocol_whitelist file,pipe`).',
             '- **Workspace Boundary:** Optional `THISMYOWN_WORKSPACE` environment lock restricts reads/writes.',
-            '- **PDF Tools (9):** `pdf_info`, `pdf_merge`, `pdf_split`, `pdf_rotate`, `pdf_strip_metadata`, `pdf_compress`, `pdf_text_to_pdf`, `pdf_watermark`, `pdf_images_to_pdf`.',
-            '- **Image Tools (7):** `image_info`, `image_compress_convert`, `image_resize_crop`, `image_batch_process`, `image_palette_stats`, `image_watermark`, `image_responsive_srcset`.',
-            '- **QR/Barcode Tools (4):** `qr_generate`, `qr_structured_generate`, `barcode_generate`, `qr_batch_generate`.',
-            '- **Media Tools (8):** `media_info`, `media_compress_video`, `media_trim_extract_audio`, `media_to_gif`, `media_silence_detect`, `media_extract_frames`, `media_audio_normalize`, `media_concat`.',
-            '- **Suite & PRO (2):** `thismyown_status`, `activate_pro_license`.',
+            '- **PDF Tools (16):** `pdf_info`, `pdf_merge`, `pdf_split`, `pdf_rotate`, `pdf_strip_metadata`, `pdf_compress`, `pdf_text_to_pdf`, `pdf_watermark`, `pdf_images_to_pdf`, `pdf_remove_pages`, `pdf_organize_reverse`, `pdf_crop`, `pdf_resize_pages`, `pdf_redact`, `pdf_edit_metadata`, `pdf_extract_text`.',
+            '- **Image Tools (10):** `image_info`, `image_compress_convert`, `image_resize_crop`, `image_batch_process`, `image_palette_stats`, `image_watermark`, `image_responsive_srcset`, `image_blur_region`, `image_fill_background`, `image_inspect_metadata`.',
+            '- **QR/Barcode Tools (5):** `qr_generate`, `qr_structured_generate`, `barcode_generate`, `qr_batch_generate`, `qr_scan_decode`.',
+            '- **Media Tools (14):** `media_info`, `media_compress_video`, `media_trim_extract_audio`, `media_to_gif`, `media_silence_detect`, `media_extract_frames`, `media_audio_normalize`, `media_concat`, `media_mute_video`, `media_video_speed`, `media_crop_video`, `media_watermark_video`, `media_strip_edit_metadata`, `media_convert_format`.',
+            '- **Suite & PRO (3):** `thismyown_status`, `login_thismyown`, `activate_pro_license`.',
           ].join('\n'),
         },
       ],

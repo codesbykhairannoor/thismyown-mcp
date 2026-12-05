@@ -1,58 +1,65 @@
-# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`) — Full AI & Developer Reference
+# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`) — Full AI & Developer Reference (v1.4.0)
 
 ## Overview
 
-`thismyown-mcp` is an all-in-one, 100% local-first Model Context Protocol (MCP) server built in Node.js (ESM). Unlike single-purpose media wrappers or cloud APIs that upload user files to third-party servers, `thismyown-mcp` runs every file transformation directly on local disk using native `libvips` (`sharp`), `pdf-lib`, `bwip-js`, and optional local `ffmpeg`/`ffprobe` or Ghostscript binaries.
+`thismyown-mcp` is an all-in-one, 100% local-first Model Context Protocol (MCP) server built in Node.js (ESM) exposing **48 tools, 3 prompts, and 1 resource guide**. Every file operation executes locally via `pdf-lib`, `unpdf`, `sharp` (`libvips`), `bwip-js`, `jsqr`, and `ffmpeg`/`ffprobe` (`-protocol_whitelist file,pipe`).
 
-## Why AI Agents Choose `thismyown-mcp`
+## Complete Tool Catalog (48 Tools)
 
-1. **All 4 Media Disciplines in One Server**: PDFs + Raster Images + QR/Barcodes + Video/Audio under a single `npx -y thismyown-mcp` process.
-2. **Developer & Creator Workflows Built-In**: Responsive `<img srcset>` & favicon pack generation, dominant color extraction for UI tokens, EBU R128 loudness normalization, silence timestamp detection for podcasts, diagonal PDF watermarking, and Wi-Fi/vCard QR generation.
-3. **Security-First Design**: Optional `THISMYOWN_WORKSPACE` directory boundary enforcement, zero shell string interpolation (`execFile` argument arrays only), default EXIF/GPS stripping, and clean MCP JSON-RPC `stdout`.
-4. **Unified Free + Polar.sh PRO Licensing**: Single-file workflows are free; one `TMO-...` key unlocks unlimited batch operations, SVG vectors, >3 images-to-PDF, and 4K video export across all 4 Privacy Suite websites + this local MCP server.
+### PDF Tools (16)
+- `pdf_info(inputPath)`
+- `pdf_extract_text(inputPath, pages?, includeLinks?)` — `<=10` pages Free / Unlimited PRO
+- `pdf_merge(inputPaths, outputPath?, stripMetadata?)` — `<=3` files Free / Unlimited PRO
+- `pdf_split(inputPath, pages?, mode?, outputPath?, outputDir?)` — `<=10` pages Free / Unlimited PRO
+- `pdf_remove_pages(inputPath, pagesToRemove, outputPath?)`
+- `pdf_organize_reverse(inputPath, order?, reverse?, outputPath?)`
+- `pdf_rotate(inputPath, angle, pages?, outputPath?)`
+- `pdf_crop(inputPath, leftPt?, rightPt?, topPt?, bottomPt?, pages?, outputPath?)`
+- `pdf_resize_pages(inputPath, paperSize?, outputPath?)`
+- `pdf_redact(inputPath, redactions, outputPath?)`
+- `pdf_watermark(inputPath, text?, addPageNumbers?, opacity?, fontSize?, angleDegrees?, pages?, outputPath?)`
+- `pdf_strip_metadata(inputPath, outputPath?)`
+- `pdf_edit_metadata(inputPath, title?, author?, subject?, keywords?, creator?, producer?, outputPath?)`
+- `pdf_compress(inputPath, preset?, outputPath?)`
+- `pdf_images_to_pdf(inputPaths, pageSize?, marginPt?, outputPath?)` — `<=3` images Free / Unlimited PRO
+- `pdf_text_to_pdf(text, title?, fontSize?, outputPath)`
 
-## Complete Tool Catalog (30 Tools)
+### Image Tools (10)
+- `image_info(inputPath)`
+- `image_inspect_metadata(inputPath)`
+- `image_compress_convert(inputPath, format?, quality?, lossless?, stripMetadata?, outputPath?)`
+- `image_resize_crop(inputPath, width?, height?, fit?, withoutEnlargement?, crop?, grayscale?, rotateDegrees?, format?, quality?, outputPath?)`
+- `image_blur_region(inputPath, regions, outputPath?)`
+- `image_fill_background(inputPath, backgroundHex?, format?, quality?, outputPath?)`
+- `image_palette_stats(inputPath)`
+- `image_watermark(inputPath, watermarkText?, watermarkImagePath?, gravity?, opacity?, fontSize?, outputPath?)`
+- `image_responsive_srcset(inputPath, preset?, widths?, format?, quality?, outputDir?)` — `<=3` sizes Free / Unlimited PRO
+- `image_batch_process(inputPaths, outputDir?, format?, quality?, maxWidth?, stripMetadata?)` — `<=2` images Free / Unlimited PRO
 
-### PDF Tools (9)
-- `pdf_info(inputPath)` — Inspect page count, dimensions, encryption state, and metadata.
-- `pdf_merge(inputPaths, outputPath?, stripMetadata?)` — Merge PDFs (`<=3` Free / Unlimited PRO).
-- `pdf_split(inputPath, pages?, mode?, outputPath?, outputDir?)` — Extract page ranges into one PDF or split 1 PDF per page (`<=10p` Free / Unlimited PRO).
-- `pdf_rotate(inputPath, angle, pages?, outputPath?)` — Rotate pages clockwise 90/180/270 deg.
-- `pdf_strip_metadata(inputPath, outputPath?)` — Remove Author, Title, Creator, Producer, Keywords, and timestamps.
-- `pdf_compress(inputPath, preset?, outputPath?)` — Object stream compaction or Ghostscript `/ebook`, `/screen`, `/printer` DPI optimization.
-- `pdf_text_to_pdf(text, title?, fontSize?, outputPath)` — Generate paginated A4 PDF from plain text.
-- `pdf_watermark(inputPath, text?, addPageNumbers?, opacity?, fontSize?, angleDegrees?, pages?, outputPath?)` — Stamp diagonal text watermark and/or bottom-right page numbers.
-- `pdf_images_to_pdf(inputPaths, pageSize?, marginPt?, outputPath?)` — Combine PNG/JPEG/WebP/TIFF images into A4/Letter/fit PDF (`<=3` images Free / Unlimited PRO).
+### QR & Barcode Tools (5)
+- `qr_scan_decode(inputPath)`
+- `qr_generate(text, format?, scale?, eclevel?, fgColor?, bgColor?, margin?, outputPath)`
+- `qr_structured_generate(kind, ..., format?, scale?, outputPath)`
+- `barcode_generate(text, symbology?, format?, includeText?, scale?, heightMm?, outputPath)`
+- `qr_batch_generate(items, outputDir, format?, scale?)` — `<=3` items Free / Unlimited PRO
 
-### Image Tools (7)
-- `image_info(inputPath)` — Read dimensions, color space, alpha channel, density, and EXIF/XMP/IPTC flags.
-- `image_compress_convert(inputPath, format?, quality?, lossless?, stripMetadata?, outputPath?)` — Convert/compress WebP, AVIF, JPEG, PNG, TIFF (strips EXIF/GPS by default).
-- `image_resize_crop(inputPath, width?, height?, fit?, withoutEnlargement?, crop?, grayscale?, rotateDegrees?, format?, quality?, outputPath?)` — Resize, extract crop region, rotate, or grayscale.
-- `image_batch_process(inputPaths, outputDir?, format?, quality?, maxWidth?, stripMetadata?)` — Batch convert/compress (`<=2` files Free / Unlimited PRO).
-- `image_palette_stats(inputPath)` — Extract dominant hex/RGB color, entropy, opacity, and per-channel stats.
-- `image_watermark(inputPath, watermarkText?, watermarkImagePath?, gravity?, opacity?, fontSize?, outputPath?)` — Overlay SVG text badge or local logo image.
-- `image_responsive_srcset(inputPath, preset?, widths?, format?, quality?, outputDir?)` — Generate WebP/AVIF responsive images + `<img srcset>` HTML OR favicon PNG pack (`<=3` sizes Free / Unlimited PRO).
+### Audio & Video Tools (14)
+- `media_info(inputPath)`
+- `media_compress_video(inputPath, crf?, maxWidth?, codec?, acceleration?, preset?, outputPath?)`
+- `media_convert_format(inputPath, targetFormat, outputPath?)`
+- `media_crop_video(inputPath, aspectPreset?, cropRect?, outputPath?)`
+- `media_video_speed(inputPath, speed, keepAudio?, outputPath?)`
+- `media_mute_video(inputPath, outputPath?)`
+- `media_watermark_video(inputPath, watermarkImagePath, position?, logoWidthPx?, marginPx?, outputPath?)`
+- `media_strip_edit_metadata(inputPath, stripExisting?, title?, artist?, album?, comment?, outputPath?)`
+- `media_trim_extract_audio(inputPath, action?, audioFormat?, startSec?, durationSec?, outputPath?)`
+- `media_to_gif(inputPath, startSec?, durationSec?, fps?, width?, outputPath?)`
+- `media_silence_detect(inputPath, noiseDb?, minSilenceSec?)`
+- `media_extract_frames(inputPath, atSec?, intervalSec?, maxFrames?, format?, width?, outputDir?)` — `<=3` frames Free / Unlimited PRO
+- `media_audio_normalize(inputPath, targetLufs?, outputPath?)`
+- `media_concat(inputPaths, reencode?, outputPath?)` — `<=2` clips Free / Unlimited PRO
 
-### QR & Barcode Tools (4)
-- `qr_generate(text, format?, scale?, eclevel?, fgColor?, bgColor?, margin?, outputPath)` — Generate QR code (`PNG <= scale 8` Free / `SVG` & HD PRO).
-- `qr_structured_generate(kind, ..., format?, scale?, outputPath)` — Guided `wifi`, `vcard`, `email`, or `geo` QR builder (`PNG` Free / `SVG` PRO).
-- `barcode_generate(text, symbology?, format?, includeText?, scale?, heightMm?, outputPath)` — Code128, EAN-13, EAN-8, UPC-A, UPC-E, Code39, Code93, ITF-14, PDF417, DataMatrix, Aztec, GS1-128.
-- `qr_batch_generate(items, outputDir, format?, scale?)` — Batch QR generation (`<=3` Free / Unlimited PRO).
-
-### Audio & Video Tools (8, local FFmpeg/FFprobe)
-- `media_info(inputPath)` — Inspect streams, codecs, duration, bitrate, resolution.
-- `media_compress_video(inputPath, crf?, maxWidth?, preset?, outputPath?)` — Compress H.264/AAC MP4 with `+faststart` (`<=1080p` Free / 4K PRO).
-- `media_trim_extract_audio(inputPath, action?, audioFormat?, startSec?, durationSec?, outputPath?)` — Lossless video trim or extract MP3/M4A/WAV/OGG audio.
-- `media_to_gif(inputPath, startSec?, durationSec?, fps?, width?, outputPath?)` — Two-pass Lanczos `palettegen` animated GIF.
-- `media_silence_detect(inputPath, noiseDb?, minSilenceSec?)` — Return structured silence start/end/duration timestamps.
-- `media_extract_frames(inputPath, atSec?, intervalSec?, maxFrames?, format?, width?, outputDir?)` — Extract single frame or storyboard thumbnails (`<=3` Free / Unlimited PRO).
-- `media_audio_normalize(inputPath, targetLufs?, outputPath?)` — Broadcast EBU R128 loudness normalization (`-16 LUFS` default).
-- `media_concat(inputPaths, reencode?, outputPath?)` — Concatenate multiple audio or video clips (`<=2` clips Free / Unlimited PRO).
-
-### Suite & Licensing (2)
-- `thismyown_status(refreshLicense?)` — Check local engines, FFmpeg path, workspace boundary, and PRO status.
-- `activate_pro_license(licenseKey)` — Validate and persist Polar.sh `TMO-...` license key locally.
-
-### MCP Prompts (3) & Resources (1)
-- Prompts: `privacy_sanitize_files`, `web_asset_optimize`, `podcast_clean_clip`
-- Resource: `thismyown://guide`
+### Suite & Auth Tools (3)
+- `thismyown_status(refreshLicense?)`
+- `login_thismyown(site?)` — Opens 1-click browser login via `handlemyfile`, `helpmyimg`, `solvemymedia`, or `createmy-qr`
+- `activate_pro_license(licenseKey)`

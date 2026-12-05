@@ -79,8 +79,11 @@ async function main() {
       'activate_pro_license',
       'barcode_generate',
       'image_batch_process',
+      'image_blur_region',
       'image_compress_convert',
+      'image_fill_background',
       'image_info',
+      'image_inspect_metadata',
       'image_palette_stats',
       'image_resize_crop',
       'image_responsive_srcset',
@@ -89,15 +92,28 @@ async function main() {
       'media_audio_normalize',
       'media_compress_video',
       'media_concat',
+      'media_convert_format',
+      'media_crop_video',
       'media_extract_frames',
       'media_info',
+      'media_mute_video',
       'media_silence_detect',
+      'media_strip_edit_metadata',
       'media_to_gif',
       'media_trim_extract_audio',
+      'media_video_speed',
+      'media_watermark_video',
       'pdf_compress',
+      'pdf_crop',
+      'pdf_edit_metadata',
+      'pdf_extract_text',
       'pdf_images_to_pdf',
       'pdf_info',
       'pdf_merge',
+      'pdf_organize_reverse',
+      'pdf_redact',
+      'pdf_remove_pages',
+      'pdf_resize_pages',
       'pdf_rotate',
       'pdf_split',
       'pdf_strip_metadata',
@@ -105,10 +121,11 @@ async function main() {
       'pdf_watermark',
       'qr_batch_generate',
       'qr_generate',
+      'qr_scan_decode',
       'qr_structured_generate',
       'thismyown_status',
     ];
-    assert.deepEqual(names, expectedTools, 'All 30 MCP tools should be registered');
+    assert.deepEqual(names, expectedTools, 'All 48 MCP tools should be registered');
 
     const prompts = await client.listPrompts();
     assert.deepEqual(
@@ -125,7 +142,7 @@ async function main() {
     assert.equal(resources.resources[0].uri, 'thismyown://guide');
     const guide = await client.readResource({ uri: 'thismyown://guide' });
     assert.match(guide.contents[0].text, /ThisMyOwn Privacy Suite MCP/);
-    pass('listTools (30), listPrompts (3), and readResource verified');
+    pass('listTools (48), listPrompts (3), and readResource verified');
 
     // 2. Suite status + workspace security guard
     const status = await callOk(client, 'thismyown_status', {});
@@ -194,7 +211,56 @@ async function main() {
       inputPaths: [pdfA, pdfB, pdfA, pdfB],
     });
     assert.equal(mergeGate.proRequired, true);
-    pass('All 8 core PDF tools + pdf_watermark + Free limit PRO gate verified');
+
+    const extractedText = await callOk(client, 'pdf_extract_text', {
+      inputPath: mergedPdf,
+      pages: 'all',
+    });
+    assert.equal(extractedText.totalPages, 2);
+    assert.match(extractedText.pages[0].text, /ThisMyOwn Privacy Suite MCP/);
+
+    const reorderedPdf = path.join(TMP_DIR, 'merged-rev.pdf');
+    const revRes = await callOk(client, 'pdf_organize_reverse', {
+      inputPath: mergedPdf,
+      reverse: true,
+      outputPath: reorderedPdf,
+    });
+    assert.deepEqual(revRes.resultingOrder, [2, 1]);
+
+    const trimmedPdf = path.join(TMP_DIR, 'merged-trim.pdf');
+    const trimRes = await callOk(client, 'pdf_remove_pages', {
+      inputPath: reorderedPdf,
+      pagesToRemove: '2',
+      outputPath: trimmedPdf,
+    });
+    assert.equal(trimRes.remainingPages, 1);
+
+    await callOk(client, 'pdf_crop', {
+      inputPath: mergedPdf,
+      leftPt: 10,
+      topPt: 10,
+      outputPath: path.join(TMP_DIR, 'merged-cropped.pdf'),
+    });
+    await callOk(client, 'pdf_resize_pages', {
+      inputPath: mergedPdf,
+      paperSize: 'letter',
+      outputPath: path.join(TMP_DIR, 'merged-letter.pdf'),
+    });
+    await callOk(client, 'pdf_redact', {
+      inputPath: mergedPdf,
+      redactions: [{ page: 1, x: 40, y: 700, width: 200, height: 40 }],
+      outputPath: path.join(TMP_DIR, 'merged-redacted.pdf'),
+    });
+    const metaPdf = path.join(TMP_DIR, 'merged-meta.pdf');
+    const metaRes = await callOk(client, 'pdf_edit_metadata', {
+      inputPath: mergedPdf,
+      title: 'Edited PDF Title',
+      author: 'Khairan',
+      keywords: ['mcp', 'local'],
+      outputPath: metaPdf,
+    });
+    assert.equal(metaRes.metadata.author, 'Khairan');
+    pass('All 16 PDF tools + extract_text + redact + crop + organize + PRO gate verified');
 
     // 4. QR & Barcode tools (including qr_structured_generate)
     const qrPng = path.join(TMP_DIR, 'qr.png');
@@ -237,7 +303,12 @@ async function main() {
       outputPath: path.join(TMP_DIR, 'qr.svg'),
     });
     assert.equal(qrSvgGate.proRequired, true);
-    pass('QR, structured Wi-Fi QR, Barcode, batch, and SVG PRO gate verified');
+
+    const decodedQr = await callOk(client, 'qr_scan_decode', { inputPath: qrPng });
+    assert.equal(decodedQr.decodedText, 'https://handlemyfile.com');
+    const decodedWifi = await callOk(client, 'qr_scan_decode', { inputPath: wifiQrPng });
+    assert.match(decodedWifi.decodedText, /^WIFI:T:WPA;S:ThisMyOwnLab;/);
+    pass('QR generate, structured Wi-Fi QR, qr_scan_decode, Barcode, batch, and SVG PRO gate verified');
 
     // 5. Image tools + pdf_images_to_pdf
     const imgInfo = await callOk(client, 'image_info', { inputPath: qrPng });
@@ -288,6 +359,22 @@ async function main() {
     });
     assert.equal(srcsetGate.proRequired, true);
 
+    await callOk(client, 'image_blur_region', {
+      inputPath: qrPng,
+      regions: [{ left: 10, top: 10, width: 40, height: 40, sigma: 12 }],
+      outputPath: path.join(TMP_DIR, 'qr-blurred.png'),
+    });
+    await callOk(client, 'image_fill_background', {
+      inputPath: qrPng,
+      backgroundHex: '#e2e8f0',
+      format: 'jpeg',
+      outputPath: path.join(TMP_DIR, 'qr-bg.jpg'),
+    });
+    const deepImgMeta = await callOk(client, 'image_inspect_metadata', {
+      inputPath: wmImg,
+    });
+    assert.equal(deepImgMeta.format, 'png');
+
     await callOk(client, 'image_batch_process', {
       inputPaths: [qrPng, barcodePng],
       outputDir: path.join(TMP_DIR, 'img-batch'),
@@ -310,7 +397,7 @@ async function main() {
       inputPaths: [qrPng, webpOut, resizedOut, barcodePng],
     });
     assert.equal(albumGate.proRequired, true);
-    pass('All 7 Image tools + pdf_images_to_pdf + PRO gates verified');
+    pass('All 10 Image tools + pdf_images_to_pdf + PRO gates verified');
 
     // 6. Media tools (if FFmpeg detected locally)
     const ffmpegBin = status.localEngines.ffmpeg;
@@ -413,7 +500,39 @@ async function main() {
         width: 240,
         outputPath: path.join(TMP_DIR, 'sample.gif'),
       });
-      pass('All 8 FFmpeg Media tools + silence_detect + frames + loudnorm + concat + PRO gates verified');
+      await callOk(client, 'media_mute_video', {
+        inputPath: sampleMp4,
+        outputPath: path.join(TMP_DIR, 'sample-muted.mp4'),
+      });
+      await callOk(client, 'media_video_speed', {
+        inputPath: sampleMp4,
+        speed: 1.5,
+        outputPath: path.join(TMP_DIR, 'sample-fast.mp4'),
+      });
+      await callOk(client, 'media_crop_video', {
+        inputPath: sampleMp4,
+        aspectPreset: '1:1',
+        outputPath: path.join(TMP_DIR, 'sample-square.mp4'),
+      });
+      await callOk(client, 'media_watermark_video', {
+        inputPath: sampleMp4,
+        watermarkImagePath: qrPng,
+        position: 'top-right',
+        logoWidthPx: 48,
+        outputPath: path.join(TMP_DIR, 'sample-wm.mp4'),
+      });
+      await callOk(client, 'media_strip_edit_metadata', {
+        inputPath: sampleMp4,
+        stripExisting: true,
+        title: 'Clean Media',
+        outputPath: path.join(TMP_DIR, 'sample-meta.mp4'),
+      });
+      await callOk(client, 'media_convert_format', {
+        inputPath: sampleMp4,
+        targetFormat: 'wav',
+        outputPath: path.join(TMP_DIR, 'sample-conv.wav'),
+      });
+      pass('All 14 FFmpeg Media tools + protocol_whitelist + PRO gates verified');
     } else {
       console.log('INFO: Local FFmpeg not detected; skipping live media transcode subtest.');
     }

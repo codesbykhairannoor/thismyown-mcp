@@ -17,6 +17,9 @@ import { requirePro } from '../lib/license.js';
 
 const execFileAsync = promisify(execFile);
 
+// Restrict FFmpeg file inputs strictly to local file/pipe protocols (anti-SSRF hardening)
+const SAFE_PROTOCOLS = ['-protocol_whitelist', 'file,pipe'];
+
 let binaryCache = null;
 let gpuEncoderCache = null;
 
@@ -332,7 +335,7 @@ export function registerMediaTools(server) {
         }
 
         const buildArgs = (encoder) => {
-          const args = ['-y', '-i', input.path];
+          const args = ['-y', ...SAFE_PROTOCOLS, '-i', input.path];
           const vf = maxWidth
             ? `scale='min(${maxWidth},iw)':-2`
             : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
@@ -382,8 +385,8 @@ export function registerMediaTools(server) {
           savingsPercent,
           ...(savedBytes <= 0
             ? {
-                note: 'Output was not smaller because the source file is already tightly compressed. Try higher crf (28-32), codec="hevc", or smaller maxWidth.',
-              }
+              note: 'Output was not smaller because the source file is already tightly compressed. Try higher crf (28-32), codec="hevc", or smaller maxWidth.',
+            }
             : {}),
         });
       } catch (err) {
@@ -430,7 +433,7 @@ export function registerMediaTools(server) {
           ext
         );
 
-        const args = ['-y'];
+        const args = ['-y', ...SAFE_PROTOCOLS];
         if (typeof startSec === 'number') args.push('-ss', String(startSec));
         args.push('-i', input.path);
         if (typeof durationSec === 'number') args.push('-t', String(durationSec));
@@ -491,6 +494,7 @@ export function registerMediaTools(server) {
           ffmpeg,
           [
             '-y',
+            ...SAFE_PROTOCOLS,
             '-ss',
             String(startSec),
             '-t',
@@ -556,6 +560,8 @@ export function registerMediaTools(server) {
         const { stderr } = await execFileAsync(
           ffmpeg,
           [
+            '-protocol_whitelist',
+            'file,pipe',
             '-i',
             input.path,
             '-af',
@@ -663,6 +669,7 @@ export function registerMediaTools(server) {
             ffmpeg,
             [
               '-y',
+              ...SAFE_PROTOCOLS,
               '-ss',
               String(atSec),
               '-i',
@@ -688,6 +695,7 @@ export function registerMediaTools(server) {
           ffmpeg,
           [
             '-y',
+            ...SAFE_PROTOCOLS,
             '-i',
             input.path,
             '-vf',
@@ -759,6 +767,7 @@ export function registerMediaTools(server) {
             ffmpeg,
             [
               '-y',
+              ...SAFE_PROTOCOLS,
               '-i',
               input.path,
               '-c:v',
@@ -777,6 +786,7 @@ export function registerMediaTools(server) {
               ffmpeg,
               [
                 '-y',
+                ...SAFE_PROTOCOLS,
                 '-i',
                 input.path,
                 '-c:v',
@@ -863,7 +873,7 @@ export function registerMediaTools(server) {
 
         await execFileAsync(
           ffmpeg,
-          ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, ...codecArgs, outPath],
+          ['-y', ...SAFE_PROTOCOLS, '-f', 'concat', '-safe', '0', '-i', listPath, ...codecArgs, outPath],
           { timeout: 300_000 }
         );
 
@@ -881,8 +891,413 @@ export function registerMediaTools(server) {
         return fail(err?.message || String(err));
       } finally {
         if (listPath) {
-          await fs.unlink(listPath).catch(() => {});
+          await fs.unlink(listPath).catch(() => { });
         }
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_mute_video',
+    {
+      title: 'Remove Audio Track from Video (Mute)',
+      description:
+        'Strip all audio streams from a local MP4/MOV/MKV video losslessly (-an -c:v copy) without re-encoding video.',
+      inputSchema: {
+        inputPath: z.string().describe('Local video file path'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_mute_video');
+
+        const ext = path.parse(input.path).ext || '.mp4';
+        const outPath = await resolveSafeOutput(outputPath, input.path, '-muted', ext);
+
+        await execFileAsync(
+          ffmpeg,
+          ['-y', ...SAFE_PROTOCOLS, '-i', input.path, '-an', '-c:v', 'copy', outPath],
+          { timeout: 120_000 }
+        );
+
+        const st = await fs.stat(outPath);
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          outputPath: outPath,
+          beforeFormatted: formatBytes(input.size),
+          afterFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_video_speed',
+    {
+      title: 'Change Video/Audio Playback Speed',
+      description:
+        'Speed up or slow down a local video or audio clip cleanly (0.25x to 4.0x) using local FFmpeg.',
+      inputSchema: {
+        inputPath: z.string().describe('Local video or audio file path'),
+        speed: z
+          .number()
+          .min(0.25)
+          .max(4)
+          .describe('Playback speed multiplier (e.g. 0.5 for half speed, 1.5 or 2.0 for faster)'),
+        keepAudio: z.boolean().optional().default(true),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, speed, keepAudio, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg, ffprobe } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_video_speed');
+
+        let hasVideo = true;
+        let hasAudio = true;
+        if (ffprobe) {
+          try {
+            const { stdout } = await execFileAsync(
+              ffprobe,
+              ['-v', 'quiet', '-print_format', 'json', '-show_streams', input.path],
+              { timeout: 10_000 }
+            );
+            const streams = JSON.parse(stdout)?.streams || [];
+            hasVideo = streams.some((s) => s.codec_type === 'video');
+            hasAudio = streams.some((s) => s.codec_type === 'audio');
+          } catch {
+            // proceed with defaults
+          }
+        }
+
+        const ext = path.parse(input.path).ext || '.mp4';
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          `-${speed}x`,
+          ext
+        );
+
+        // Chain atempo filters in [0.5, 2.0] range
+        const buildAtempo = (factor) => {
+          const stages = [];
+          let rem = factor;
+          while (rem > 2.0) {
+            stages.push('atempo=2.0');
+            rem /= 2.0;
+          }
+          while (rem < 0.5) {
+            stages.push('atempo=0.5');
+            rem /= 0.5;
+          }
+          stages.push(`atempo=${rem.toFixed(4)}`);
+          return stages.join(',');
+        };
+
+        const args = ['-y', ...SAFE_PROTOCOLS, '-i', input.path];
+        if (hasVideo) {
+          args.push('-vf', `setpts=${(1 / speed).toFixed(5)}*PTS`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
+        }
+        if (hasAudio && keepAudio) {
+          args.push('-af', buildAtempo(speed));
+        } else if (hasVideo) {
+          args.push('-an');
+        }
+        args.push(outPath);
+
+        await execFileAsync(ffmpeg, args, { timeout: 300_000 });
+        const st = await fs.stat(outPath);
+
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          speed,
+          outputPath: outPath,
+          outputFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_crop_video',
+    {
+      title: 'Crop Video Aspect Ratio or Region',
+      description:
+        'Center-crop a video into vertical 9:16 (Reels/TikTok/Shorts), square 1:1, 4:5, 16:9, OR crop an exact pixel rectangle (x, y, width, height).',
+      inputSchema: {
+        inputPath: z.string().describe('Local video file path'),
+        aspectPreset: z
+          .enum(['9:16', '1:1', '4:5', '16:9'])
+          .optional()
+          .describe('Auto center-crop aspect ratio preset'),
+        cropRect: z
+          .object({
+            width: z.number().int().positive(),
+            height: z.number().int().positive(),
+            x: z.number().int().min(0).default(0),
+            y: z.number().int().min(0).default(0),
+          })
+          .optional()
+          .describe('Exact pixel crop rectangle (used if aspectPreset is omitted)'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, aspectPreset, cropRect, outputPath }) => {
+      try {
+        if (!aspectPreset && !cropRect) {
+          return fail('Provide either aspectPreset ("9:16"|"1:1"|"4:5"|"16:9") or cropRect.');
+        }
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_crop_video');
+
+        let filterExpr;
+        if (aspectPreset) {
+          const ratios = { '9:16': '9/16', '1:1': '1', '4:5': '4/5', '16:9': '16/9' };
+          const r = ratios[aspectPreset];
+          filterExpr = `crop='trunc(min(iw,ih*(${r}))/2)*2':'trunc(min(ih,iw/(${r}))/2)*2'`;
+        } else {
+          filterExpr = `crop=${cropRect.width}:${cropRect.height}:${cropRect.x}:${cropRect.y}`;
+        }
+
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          aspectPreset ? `-${aspectPreset.replace(':', 'x')}` : '-cropped',
+          '.mp4'
+        );
+
+        await execFileAsync(
+          ffmpeg,
+          [
+            '-y',
+            ...SAFE_PROTOCOLS,
+            '-i',
+            input.path,
+            '-vf',
+            filterExpr,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '22',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'copy',
+            '-movflags',
+            '+faststart',
+            outPath,
+          ],
+          { timeout: 300_000 }
+        );
+
+        const st = await fs.stat(outPath);
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          aspectPreset: aspectPreset || 'custom',
+          outputPath: outPath,
+          outputFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_watermark_video',
+    {
+      title: 'Overlay Logo Watermark onto Video',
+      description:
+        'Stamp a local PNG/WebP logo watermark onto a local video at any corner or center using FFmpeg filter_complex.',
+      inputSchema: {
+        inputPath: z.string().describe('Local video file path'),
+        watermarkImagePath: z.string().describe('Local PNG/WebP logo image path'),
+        position: z
+          .enum(['bottom-right', 'bottom-left', 'top-right', 'top-left', 'center'])
+          .optional()
+          .default('bottom-right'),
+        logoWidthPx: z.number().int().min(24).max(800).optional().default(140),
+        marginPx: z.number().int().min(0).max(200).optional().default(20),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, watermarkImagePath, position, logoWidthPx, marginPx, outputPath }) => {
+      try {
+        const video = await resolveSafeInput(inputPath);
+        const logo = await resolveSafeInput(watermarkImagePath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_watermark_video');
+
+        const coords = {
+          'top-left': `${marginPx}:${marginPx}`,
+          'top-right': `W-w-${marginPx}:${marginPx}`,
+          'bottom-left': `${marginPx}:H-h-${marginPx}`,
+          'bottom-right': `W-w-${marginPx}:H-h-${marginPx}`,
+          center: '(W-w)/2:(H-h)/2',
+        };
+
+        const outPath = await resolveSafeOutput(outputPath, video.path, '-watermarked', '.mp4');
+        const filter = `[1:v]scale=${logoWidthPx}:-1[wm];[0:v][wm]overlay=${coords[position]}`;
+
+        await execFileAsync(
+          ffmpeg,
+          [
+            '-y',
+            ...SAFE_PROTOCOLS,
+            '-i',
+            video.path,
+            ...SAFE_PROTOCOLS,
+            '-i',
+            logo.path,
+            '-filter_complex',
+            filter,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '22',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'copy',
+            '-movflags',
+            '+faststart',
+            outPath,
+          ],
+          { timeout: 300_000 }
+        );
+
+        const st = await fs.stat(outPath);
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          position,
+          outputPath: outPath,
+          outputFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_strip_edit_metadata',
+    {
+      title: 'Strip or Edit Video/Audio Metadata Tags',
+      description:
+        'Remove hidden device/software/creation metadata (-map_metadata -1) and/or write clean title, artist, album, comment tags losslessly.',
+      inputSchema: {
+        inputPath: z.string().describe('Local audio or video file path'),
+        stripExisting: z.boolean().optional().default(true),
+        title: z.string().optional(),
+        artist: z.string().optional(),
+        album: z.string().optional(),
+        comment: z.string().optional(),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, stripExisting, title, artist, album, comment, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_strip_edit_metadata');
+
+        const ext = path.parse(input.path).ext || '.mp4';
+        const outPath = await resolveSafeOutput(outputPath, input.path, '-cleanmeta', ext);
+
+        const args = ['-y', ...SAFE_PROTOCOLS, '-i', input.path];
+        if (stripExisting) args.push('-map_metadata', '-1');
+        if (title !== undefined) args.push('-metadata', `title=${title}`);
+        if (artist !== undefined) args.push('-metadata', `artist=${artist}`);
+        if (album !== undefined) args.push('-metadata', `album=${album}`);
+        if (comment !== undefined) args.push('-metadata', `comment=${comment}`);
+        args.push('-c', 'copy', outPath);
+
+        await execFileAsync(ffmpeg, args, { timeout: 120_000 });
+        const st = await fs.stat(outPath);
+
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          strippedExisting: stripExisting,
+          outputPath: outPath,
+          outputFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'media_convert_format',
+    {
+      title: 'Convert Video or Audio Format Locally',
+      description:
+        'Convert local media files cleanly between MP4, WebM, MKV, MOV, MP3, WAV, M4A, OGG, and FLAC using local FFmpeg.',
+      inputSchema: {
+        inputPath: z.string().describe('Local media file path'),
+        targetFormat: z
+          .enum(['mp4', 'webm', 'mkv', 'mov', 'mp3', 'wav', 'm4a', 'ogg', 'flac'])
+          .describe('Target container/audio format'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, targetFormat, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { ffmpeg } = await findMediaBinaries();
+        if (!ffmpeg) return missingFfmpegError('media_convert_format');
+
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-converted',
+          `.${targetFormat}`
+        );
+
+        const args = ['-y', ...SAFE_PROTOCOLS, '-i', input.path];
+        const audioOnly = ['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(targetFormat);
+        if (audioOnly) args.push('-vn');
+
+        if (targetFormat === 'mp3') args.push('-c:a', 'libmp3lame', '-q:a', '2');
+        else if (targetFormat === 'm4a') args.push('-c:a', 'aac', '-b:a', '192k');
+        else if (targetFormat === 'ogg') args.push('-c:a', 'libvorbis', '-q:a', '5');
+        else if (targetFormat === 'flac') args.push('-c:a', 'flac');
+        else if (targetFormat === 'wav') args.push('-c:a', 'pcm_s16le');
+        else if (targetFormat === 'webm') args.push('-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', '-c:a', 'libopus');
+        else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart');
+
+        args.push(outPath);
+        await execFileAsync(ffmpeg, args, { timeout: 300_000 });
+        const st = await fs.stat(outPath);
+
+        return ok({
+          ok: true,
+          suiteApp: 'SolveMyMedia (solvemymedia.com)',
+          targetFormat,
+          outputPath: outPath,
+          beforeFormatted: formatBytes(input.size),
+          afterFormatted: formatBytes(st.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
       }
     }
   );

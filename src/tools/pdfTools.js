@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import sharp from 'sharp';
+import { extractText, extractLinks, getDocumentProxy } from 'unpdf';
 import { z } from 'zod';
 import {
   formatBytes,
@@ -815,6 +816,430 @@ export function registerPdfTools(server) {
           outputPath: outPath,
           outputBytes: outBytes.length,
           outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_remove_pages',
+    {
+      title: 'Remove Pages from PDF',
+      description:
+        'Delete specific 1-based page numbers or ranges (e.g. "2, 4-6") from a local PDF offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        pagesToRemove: z
+          .string()
+          .min(1)
+          .describe('1-based page numbers/ranges to delete, e.g. "2,4-6"'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, pagesToRemove, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const src = await PDFDocument.load(buf);
+        const total = src.getPageCount();
+        const removeSet = new Set(parsePageRanges(pagesToRemove, total));
+        const keepIndices = [];
+        for (let i = 0; i < total; i += 1) {
+          if (!removeSet.has(i)) keepIndices.push(i);
+        }
+        if (keepIndices.length === 0) {
+          return fail('Cannot remove every page from a PDF document.');
+        }
+
+        const outDoc = await PDFDocument.create();
+        const copied = await outDoc.copyPages(src, keepIndices);
+        for (const p of copied) outDoc.addPage(p);
+
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-trimmed',
+          '.pdf'
+        );
+        const outBytes = await outDoc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          originalPages: total,
+          removedPages: Array.from(removeSet).map((i) => i + 1),
+          remainingPages: outDoc.getPageCount(),
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_organize_reverse',
+    {
+      title: 'Reorder or Reverse PDF Pages',
+      description:
+        'Reorder pages using a custom 1-based page list (e.g. [3, 1, 2]) and/or reverse page order completely offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        order: z
+          .array(z.number().int().positive())
+          .optional()
+          .describe('Optional 1-based page order array, e.g. [3, 1, 2]'),
+        reverse: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('Reverse resulting page order'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, order, reverse, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const src = await PDFDocument.load(buf);
+        const total = src.getPageCount();
+
+        let indices;
+        if (order && order.length > 0) {
+          indices = order.map((p) => {
+            if (p < 1 || p > total) {
+              throw new Error(`Invalid page ${p}. Document has ${total} pages.`);
+            }
+            return p - 1;
+          });
+        } else {
+          indices = Array.from({ length: total }, (_, i) => i);
+        }
+        if (reverse) indices = [...indices].reverse();
+
+        const outDoc = await PDFDocument.create();
+        const copied = await outDoc.copyPages(src, indices);
+        for (const p of copied) outDoc.addPage(p);
+
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          reverse ? '-reversed' : '-reordered',
+          '.pdf'
+        );
+        const outBytes = await outDoc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          resultingOrder: indices.map((i) => i + 1),
+          pageCount: outDoc.getPageCount(),
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_crop',
+    {
+      title: 'Crop PDF Page Margins',
+      description:
+        'Trim left/right/top/bottom margins (in PDF points; 72 pt = 1 inch) on all or selected pages locally.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        leftPt: z.number().min(0).optional().default(0),
+        rightPt: z.number().min(0).optional().default(0),
+        topPt: z.number().min(0).optional().default(0),
+        bottomPt: z.number().min(0).optional().default(0),
+        pages: z.string().optional().default('all'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, leftPt, rightPt, topPt, bottomPt, pages, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const doc = await PDFDocument.load(buf);
+        const docPages = doc.getPages();
+        const indices = parsePageRanges(pages, docPages.length);
+
+        for (const idx of indices) {
+          const page = docPages[idx];
+          const box = page.getCropBox() || page.getMediaBox();
+          const newW = Math.max(36, box.width - leftPt - rightPt);
+          const newH = Math.max(36, box.height - topPt - bottomPt);
+          page.setCropBox(box.x + leftPt, box.y + bottomPt, newW, newH);
+          page.setMediaBox(box.x + leftPt, box.y + bottomPt, newW, newH);
+        }
+
+        const outPath = await resolveSafeOutput(outputPath, input.path, '-cropped', '.pdf');
+        const outBytes = await doc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          croppedPages: indices.map((i) => i + 1),
+          marginsPt: { leftPt, rightPt, topPt, bottomPt },
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_resize_pages',
+    {
+      title: 'Resize PDF Page Dimensions (A4 / Letter / Legal)',
+      description:
+        'Normalize and scale all pages of a PDF cleanly onto A4, Letter, or Legal paper sizes locally.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        paperSize: z.enum(['a4', 'letter', 'legal']).optional().default('a4'),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, paperSize, outputPath }) => {
+      try {
+        const SIZES = {
+          a4: [595.28, 841.89],
+          letter: [612, 792],
+          legal: [612, 1008],
+        };
+        const [targetW, targetH] = SIZES[paperSize];
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const src = await PDFDocument.load(buf);
+        const outDoc = await PDFDocument.create();
+        const embeddedPages = await outDoc.embedPdf(src, src.getPageIndices());
+
+        for (const emb of embeddedPages) {
+          const landscape = emb.width > emb.height;
+          const pW = landscape ? targetH : targetW;
+          const pH = landscape ? targetW : targetH;
+          const page = outDoc.addPage([pW, pH]);
+          const scale = Math.min(pW / emb.width, pH / emb.height);
+          const drawW = emb.width * scale;
+          const drawH = emb.height * scale;
+          page.drawPage(emb, {
+            x: (pW - drawW) / 2,
+            y: (pH - drawH) / 2,
+            width: drawW,
+            height: drawH,
+          });
+        }
+
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          `-${paperSize}`,
+          '.pdf'
+        );
+        const outBytes = await outDoc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          paperSize,
+          pageCount: outDoc.getPageCount(),
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_redact',
+    {
+      title: 'Redact Rectangular Regions in PDF',
+      description:
+        'Draw permanent solid opaque redaction rectangles over sensitive coordinates (x, y from bottom-left in PDF points) on specified PDF pages.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        redactions: z
+          .array(
+            z.object({
+              page: z.number().int().positive().describe('1-based page number'),
+              x: z.number().min(0),
+              y: z.number().min(0),
+              width: z.number().positive(),
+              height: z.number().positive(),
+            })
+          )
+          .min(1),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, redactions, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const doc = await PDFDocument.load(buf);
+        const pages = doc.getPages();
+
+        for (const r of redactions) {
+          if (r.page < 1 || r.page > pages.length) {
+            throw new Error(`Invalid page ${r.page}. Document has ${pages.length} pages.`);
+          }
+          pages[r.page - 1].drawRectangle({
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+            color: rgb(0, 0, 0),
+          });
+        }
+
+        const outPath = await resolveSafeOutput(outputPath, input.path, '-redacted', '.pdf');
+        const outBytes = await doc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          redactionsApplied: redactions.length,
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_edit_metadata',
+    {
+      title: 'Edit PDF Document Metadata',
+      description:
+        'Set or update PDF Title, Author, Subject, Keywords, Creator, and Producer fields completely offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        title: z.string().optional(),
+        author: z.string().optional(),
+        subject: z.string().optional(),
+        keywords: z.array(z.string()).optional(),
+        creator: z.string().optional(),
+        producer: z.string().optional(),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, title, author, subject, keywords, creator, producer, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const doc = await PDFDocument.load(buf);
+
+        if (title !== undefined) doc.setTitle(title);
+        if (author !== undefined) doc.setAuthor(author);
+        if (subject !== undefined) doc.setSubject(subject);
+        if (keywords !== undefined) doc.setKeywords(keywords);
+        if (creator !== undefined) doc.setCreator(creator);
+        if (producer !== undefined) doc.setProducer(producer);
+        doc.setModificationDate(new Date());
+
+        const outPath = await resolveSafeOutput(outputPath, input.path, '-meta', '.pdf');
+        const outBytes = await doc.save({ useObjectStreams: true });
+        await fs.writeFile(outPath, outBytes);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          metadata: {
+            title: doc.getTitle() || null,
+            author: doc.getAuthor() || null,
+            subject: doc.getSubject() || null,
+            creator: doc.getCreator() || null,
+            producer: doc.getProducer() || null,
+            keywords: doc.getKeywords() || null,
+          },
+          outputPath: outPath,
+          outputBytes: outBytes.length,
+          outputFormatted: formatBytes(outBytes.length),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'pdf_extract_text',
+    {
+      title: 'Extract Text & Links from PDF Locally',
+      description:
+        'Extract selectable text page-by-page and embedded hyperlinks from a local PDF with zero cloud upload. Free tier extracts up to 10 pages; ThisMyOwn PRO unlocks unlimited page extraction.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PDF file path'),
+        pages: z
+          .string()
+          .optional()
+          .default('all')
+          .describe('1-based page numbers/ranges, e.g. "1-5" or "all"'),
+        includeLinks: z.boolean().optional().default(false),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ inputPath, pages, includeLinks }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const buf = await fs.readFile(input.path);
+        const pdfProxy = await getDocumentProxy(Uint8Array.from(buf));
+
+        const extracted = await extractText(pdfProxy, { mergePages: false });
+        const totalPages = extracted.totalPages;
+        const indices = parsePageRanges(pages, totalPages);
+
+        if (indices.length > 10) {
+          const gate = await requirePro(
+            `Extracting text from ${indices.length} PDF pages (Free limit: 10 pages)`
+          );
+          if (!gate.allowed) return fail(gate.upgradeMessage, { proRequired: true });
+        }
+
+        const pageResults = indices.map((idx) => ({
+          page: idx + 1,
+          text: (extracted.text[idx] || '').trim(),
+        }));
+
+        let links = undefined;
+        if (includeLinks) {
+          const linkRes = await extractLinks(pdfProxy);
+          links = indices.map((idx) => ({
+            page: idx + 1,
+            urls: linkRes.links[idx] || [],
+          }));
+        }
+
+        return ok({
+          ok: true,
+          suiteApp: 'HandleMyFile (handlemyfile.com)',
+          file: input.path,
+          totalPages,
+          extractedPageCount: pageResults.length,
+          pages: pageResults,
+          ...(links ? { links } : {}),
         });
       } catch (err) {
         return fail(err?.message || String(err));

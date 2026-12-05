@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import bwipjs from 'bwip-js';
+import jsQR from 'jsqr';
+import sharp from 'sharp';
 import { z } from 'zod';
 import {
   formatBytes,
+  resolveSafeInput,
   resolveSafeOutput,
   resolveSafeOutputDir,
   ok,
@@ -383,6 +386,60 @@ export function registerQrTools(server) {
           outputPath: outPath,
           outputBytes: bytesWritten,
           outputFormatted: formatBytes(bytesWritten),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'qr_scan_decode',
+    {
+      title: 'Scan & Decode QR Code from Local Image',
+      description:
+        'Read and decode QR code content (URL, Wi-Fi credentials, vCard, plain text) from any local PNG, JPEG, WebP, or TIFF image completely offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local image file path containing a QR code'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ inputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const { data, info } = await sharp(input.path)
+          .rotate()
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+
+        const decoded = jsQR(
+          new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength),
+          info.width,
+          info.height,
+          { inversionAttempts: 'attemptBoth' }
+        );
+
+        if (!decoded) {
+          return fail(
+            'No readable QR code found inside this image. Try cropping closer or increasing image resolution.',
+            { width: info.width, height: info.height }
+          );
+        }
+
+        return ok({
+          ok: true,
+          suiteApp: 'CreateMy-QR (createmy-qr.com)',
+          file: input.path,
+          decodedText: decoded.data,
+          version: decoded.version,
+          imageDimensions: { width: info.width, height: info.height },
+          location: {
+            topLeftCorner: decoded.location.topLeftCorner,
+            topRightCorner: decoded.location.topRightCorner,
+            bottomRightCorner: decoded.location.bottomRightCorner,
+            bottomLeftCorner: decoded.location.bottomLeftCorner,
+          },
         });
       } catch (err) {
         return fail(err?.message || String(err));

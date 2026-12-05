@@ -1,8 +1,8 @@
 {
   "name": "thismyown-mcp",
   "mcpName": "io.github.codesbykhairannoor/thismyown-mcp",
-  "version": "1.3.1",
-  "description": "100% local-first, zero-upload MCP server (30 tools + prompts) for Claude, Cursor, Windsurf, VS Code & Antigravity: merge/split/watermark/compress PDFs, convert WebP/AVIF & generate responsive srcset via libvips, build structured QR & industrial barcodes, and edit/normalize/detect-silence/concat video & audio via FFmpeg.",
+  "version": "1.4.0",
+  "description": "100% local-first, zero-upload MCP server (48 tools + prompts) for Claude, Cursor, Windsurf, VS Code & Antigravity: 16 PDF tools (extract text, redact, crop, watermark, merge, split), 10 Sharp/libvips image tools (blur region, AI EXIF, srcset, WebP/AVIF), 5 QR/barcode tools (generate + decode), and 14 GPU-accelerated FFmpeg audio/video tools.",
   "type": "module",
   "main": "src/server.js",
   "bin": {
@@ -37,8 +37,12 @@
     "sharp",
     "webp",
     "avif",
-    "qr-code",
-    "barcode",
+    "qrcode",
+    "qr-scanner",
+    "pdf-extract",
+    "pdf-redact",
+    "video-crop",
+    "thismyown",
     "ffmpeg",
     "silence-detection",
     "loudnorm",
@@ -67,8 +71,10 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",
     "bwip-js": "^4.11.4",
+    "jsqr": "^1.4.0",
     "pdf-lib": "^1.17.1",
     "sharp": "^0.34.1",
+    "unpdf": "^2.2.3",
     "zod": "^3.24.2"
   }
 }

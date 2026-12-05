@@ -558,4 +558,192 @@ export function registerImageTools(server) {
       }
     }
   );
+
+  server.registerTool(
+    'image_blur_region',
+    {
+      title: 'Blur / Censor Sensitive Regions in Image',
+      description:
+        'Apply Gaussian blur to one or more rectangular bounding boxes (faces, license plates, emails, sensitive balances) in a local image offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local image file path'),
+        regions: z
+          .array(
+            z.object({
+              left: z.number().int().min(0),
+              top: z.number().int().min(0),
+              width: z.number().int().positive(),
+              height: z.number().int().positive(),
+              sigma: z.number().min(2).max(80).optional().default(18),
+            })
+          )
+          .min(1),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, regions, outputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const baseMeta = await sharp(input.path).rotate().metadata();
+        const imgW = baseMeta.width || 1;
+        const imgH = baseMeta.height || 1;
+        const targetFormat = SUPPORTED_FORMATS.includes(baseMeta.format)
+          ? baseMeta.format
+          : 'png';
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-blurred',
+          `.${targetFormat}`
+        );
+
+        const baseBuffer = await sharp(input.path).rotate().toBuffer();
+        const composites = [];
+
+        for (const r of regions) {
+          const safeLeft = Math.min(r.left, Math.max(0, imgW - 1));
+          const safeTop = Math.min(r.top, Math.max(0, imgH - 1));
+          const safeW = Math.min(r.width, imgW - safeLeft);
+          const safeH = Math.min(r.height, imgH - safeTop);
+          if (safeW <= 0 || safeH <= 0) continue;
+
+          const blurredPatch = await sharp(baseBuffer)
+            .extract({ left: safeLeft, top: safeTop, width: safeW, height: safeH })
+            .blur(r.sigma ?? 18)
+            .toBuffer();
+          composites.push({ input: blurredPatch, left: safeLeft, top: safeTop });
+        }
+
+        let pipeline = sharp(baseBuffer).composite(composites);
+        pipeline = applyFormat(pipeline, targetFormat, 90, false);
+        const info = await pipeline.toFile(outPath);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HelpMyIMG (helpmyimg.com)',
+          blurredRegions: composites.length,
+          outputPath: outPath,
+          width: info.width,
+          height: info.height,
+          outputFormatted: formatBytes(info.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'image_fill_background',
+    {
+      title: 'Fill Transparent Image Background Color',
+      description:
+        'Flatten transparent PNG/WebP alpha background into a clean solid hex color (e.g. #ffffff or #0f172a) offline.',
+      inputSchema: {
+        inputPath: z.string().describe('Local PNG/WebP image path'),
+        backgroundHex: z.string().optional().default('#ffffff'),
+        format: z.enum(SUPPORTED_FORMATS).optional(),
+        quality: z.number().int().min(1).max(100).optional().default(90),
+        outputPath: z.string().optional(),
+      },
+    },
+    async ({ inputPath, backgroundHex, format, quality, outputPath }) => {
+      try {
+        const cleaned = backgroundHex.trim().replace(/^#/, '');
+        if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+          throw new Error(`Invalid backgroundHex "${backgroundHex}". Expected #RRGGBB.`);
+        }
+        const bgColor = {
+          r: parseInt(cleaned.slice(0, 2), 16),
+          g: parseInt(cleaned.slice(2, 4), 16),
+          b: parseInt(cleaned.slice(4, 6), 16),
+        };
+
+        const input = await resolveSafeInput(inputPath);
+        const meta = await sharp(input.path).metadata();
+        const targetFormat =
+          format || (SUPPORTED_FORMATS.includes(meta.format) ? meta.format : 'png');
+        const outPath = await resolveSafeOutput(
+          outputPath,
+          input.path,
+          '-bg',
+          `.${targetFormat}`
+        );
+
+        let pipeline = sharp(input.path).rotate().flatten({ background: bgColor });
+        pipeline = applyFormat(pipeline, targetFormat, quality, false);
+        const info = await pipeline.toFile(outPath);
+
+        return ok({
+          ok: true,
+          suiteApp: 'HelpMyIMG (helpmyimg.com)',
+          backgroundHex: `#${cleaned.toLowerCase()}`,
+          outputPath: outPath,
+          format: info.format,
+          width: info.width,
+          height: info.height,
+          outputFormatted: formatBytes(info.size),
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'image_inspect_metadata',
+    {
+      title: 'Inspect Detailed EXIF, XMP & AI Metadata Tags',
+      description:
+        'Deeply inspect EXIF, XMP, ICC, and AI-generation markers (e.g. C2PA, Photoshop, Midjourney, Stable Diffusion) inside a local image before sanitizing.',
+      inputSchema: {
+        inputPath: z.string().describe('Local image file path'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ inputPath }) => {
+      try {
+        const input = await resolveSafeInput(inputPath);
+        const meta = await sharp(input.path).metadata();
+
+        const xmpText = meta.xmp ? meta.xmp.toString('utf8') : '';
+        const exifAscii = meta.exif
+          ? meta.exif.toString('latin1').replace(/[^\x20-\x7E]+/g, ' ').trim()
+          : '';
+        const combined = `${xmpText}\n${exifAscii}`;
+        const aiMarkers = [
+          'c2pa',
+          'midjourney',
+          'stable diffusion',
+          'dall-e',
+          'firefly',
+          'comfyui',
+          'automatic1111',
+          'photoshop',
+          'illustrator',
+          'canva',
+          'gpt-image',
+        ].filter((tag) => combined.toLowerCase().includes(tag));
+
+        return ok({
+          ok: true,
+          suiteApp: 'HelpMyIMG (helpmyimg.com)',
+          file: input.path,
+          format: meta.format,
+          dimensions: { width: meta.width, height: meta.height },
+          hasExif: Boolean(meta.exif),
+          exifBytes: meta.exif?.length || 0,
+          hasXmp: Boolean(meta.xmp),
+          xmpBytes: meta.xmp?.length || 0,
+          hasIptc: Boolean(meta.iptc),
+          hasIccProfile: Boolean(meta.icc),
+          aiOrSoftwareMarkersDetected: aiMarkers,
+          exifPrintableSample: exifAscii ? exifAscii.slice(0, 600) : null,
+          xmpSample: xmpText ? xmpText.slice(0, 800) : null,
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
 }
