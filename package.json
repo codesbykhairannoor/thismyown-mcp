@@ -1,0 +1,60 @@
+{
+  "name": "thismyown-mcp",
+  "version": "1.0.0",
+  "description": "Local-first, zero-upload MCP server for AI agents (Claude, Cursor, Antigravity, VS Code) to merge/split/compress PDFs, optimize WebP/AVIF/JPEG images via libvips, generate QR/industrial barcodes, and process local video/audio — powered by ThisMyOwn Privacy Suite.",
+  "type": "module",
+  "main": "src/server.js",
+  "bin": {
+    "thismyown-mcp": "./bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/cli.js",
+    "status": "node bin/cli.js status",
+    "test": "node test/e2e-stdio.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "pdf",
+    "pdf-compressor",
+    "image-compression",
+    "sharp",
+    "webp",
+    "qr-code",
+    "barcode",
+    "ffmpeg",
+    "local-first",
+    "privacy",
+    "thismyown",
+    "handlemyfile",
+    "helpmyimg",
+    "solvemymedia",
+    "createmy-qr"
+  ],
+  "homepage": "https://handlemyfile.com",
+  "bugs": {
+    "url": "https://github.com/codesbykhairannoor/thismyown-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codesbykhairannoor/thismyown-mcp.git"
+  },
+  "author": "Khairan Noor Fadhlillah <dev@khairan.tech>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "bwip-js": "^4.11.4",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.34.1",
+    "zod": "^3.24.2"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "manifest_version": "0.2",
+  "name": "thismyown-mcp",
+  "display_name": "ThisMyOwn Privacy Suite MCP",
+  "version": "1.0.0",
+  "description": "Local-first PDF, Image, QR/Barcode, and Audio/Video processing MCP server with zero file uploads.",
+  "author": {
+    "name": "ThisMyOwn",
+    "url": "https://handlemyfile.com"
+  },
+  "homepage": "https://handlemyfile.com",
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "bin/cli.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/bin/cli.js"],
+      "env": {
+        "THISMYOWN_LICENSE_KEY": "${user_config.license_key}",
+        "THISMYOWN_WORKSPACE": "${user_config.workspace}"
+      }
+    }
+  },
+  "user_config": {
+    "license_key": {
+      "type": "string",
+      "title": "ThisMyOwn PRO License Key (Optional)",
+      "description": "Polar.sh PRO key (TMO-...) unlocking unlimited batch processing & SVG exports.",
+      "sensitive": true,
+      "required": false
+    },
+    "workspace": {
+      "type": "directory",
+      "title": "Workspace Folder Lock (Optional)",
+      "description": "Optional directory boundary for file operations.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}

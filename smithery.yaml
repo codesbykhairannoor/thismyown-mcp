@@ -1,0 +1,23 @@
+runtime: node
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      THISMYOWN_LICENSE_KEY:
+        type: string
+        title: "ThisMyOwn PRO License Key (Optional)"
+        description: "Optional Polar.sh PRO key (TMO-...) to unlock unlimited batch tools, SVG vector exports, and 4K media mastering."
+      THISMYOWN_WORKSPACE:
+        type: string
+        title: "Workspace Directory (Optional)"
+        description: "Restrict file reads/writes strictly within this local folder."
+  commandFunction: |-
+    (config) => ({
+      command: 'npx',
+      args: ['-y', 'thismyown-mcp'],
+      env: {
+        ...(config.THISMYOWN_LICENSE_KEY ? { THISMYOWN_LICENSE_KEY: config.THISMYOWN_LICENSE_KEY } : {}),
+        ...(config.THISMYOWN_WORKSPACE ? { THISMYOWN_WORKSPACE: config.THISMYOWN_WORKSPACE } : {})
+      }
+    })
