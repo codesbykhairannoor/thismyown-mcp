@@ -1,4 +1,4 @@
-# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`) — Full AI & Developer Reference (v1.4.2)
+# ThisMyOwn Privacy Suite MCP (`thismyown-mcp`) — Full AI & Developer Reference (v1.4.3)
 
 ## Overview
 

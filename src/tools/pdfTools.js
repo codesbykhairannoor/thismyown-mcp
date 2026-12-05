@@ -10,7 +10,7 @@ import { z } from 'zod';
 // Ensure ES2025 Iterator global exists on Node 18/20 before unpdf's pdfjs checks Iterator.prototype
 if (typeof globalThis.Iterator === 'undefined') {
   const iterProto = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
-  function IteratorShim() {}
+  function IteratorShim() { }
   IteratorShim.prototype = iterProto;
   globalThis.Iterator = IteratorShim;
 }
@@ -543,7 +543,24 @@ export function registerPdfTools(server) {
         const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
         const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-        if (title) pdfDoc.setTitle(title);
+        // Sanitize non-WinAnsi Unicode characters (arrows, checkmarks, emoji) for StandardFonts.Helvetica
+        const sanitizeWinAnsi = (str) =>
+          String(str ?? '')
+            .replace(/[\u2192\u2794\u27A1]/g, '->')
+            .replace(/\u2190/g, '<-')
+            .replace(/[\u2713\u2714\u2705]/g, '[x]')
+            .replace(/[\u2717\u2718\u274C]/g, '[ ]')
+            .replace(/[\u2022\u25CF\u25AA]/g, '-')
+            .replace(/[\u2013\u2014]/g, '-')
+            .replace(/[\u2018\u2019]/g, "'")
+            .replace(/[\u201C\u201D]/g, '"')
+            .replace(/\u2026/g, '...')
+            .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '');
+
+        const safeTitle = title ? sanitizeWinAnsi(title) : '';
+        const safeText = sanitizeWinAnsi(text);
+
+        if (safeTitle) pdfDoc.setTitle(safeTitle);
         pdfDoc.setProducer('ThisMyOwn HandleMyFile MCP');
 
         const pageWidth = 595.28; // A4 pt
@@ -554,7 +571,7 @@ export function registerPdfTools(server) {
 
         // Word-wrap paragraphs cleanly
         const wrappedLines = [];
-        for (const rawLine of text.replace(/\r\n/g, '\n').split('\n')) {
+        for (const rawLine of safeText.replace(/\r\n/g, '\n').split('\n')) {
           if (!rawLine.trim()) {
             wrappedLines.push('');
             continue;
@@ -576,8 +593,8 @@ export function registerPdfTools(server) {
         let page = pdfDoc.addPage([pageWidth, pageHeight]);
         let y = pageHeight - margin;
 
-        if (title) {
-          page.drawText(title, {
+        if (safeTitle) {
+          page.drawText(safeTitle, {
             x: margin,
             y,
             size: Math.min(20, fontSize + 5),
@@ -1258,7 +1275,7 @@ export function registerPdfTools(server) {
         return fail(err?.message || String(err));
       } finally {
         if (pdfProxy && typeof pdfProxy.destroy === 'function') {
-          await pdfProxy.destroy().catch(() => {});
+          await pdfProxy.destroy().catch(() => { });
         }
       }
     }

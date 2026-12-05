@@ -600,8 +600,31 @@ async function main() {
         if (symErr?.code !== 'EPERM' && symErr?.code !== 'EACCES') throw symErr;
       }
       pass('Hardened workspace symlink/junction & control-char injection guards verified');
+
+      // 10. Unicode PDF generation & oversized watermark text on small image regression
+      const unicodePdf = path.join(TMP_DIR, 'unicode-safe.pdf');
+      await callOk(client, 'pdf_text_to_pdf', {
+        title: 'Audit ✓ → Ready',
+        text: 'Local-first check ✓ → zero cloud uploads 🚀 — clean ASCII fallback.',
+        outputPath: unicodePdf,
+      });
+      const tinyPng = path.join(TMP_DIR, 'tiny-wm-base.png');
+      await callOk(client, 'image_resize_crop', {
+        inputPath: qrPng,
+        width: 120,
+        height: 80,
+        fit: 'cover',
+        outputPath: tinyPng,
+      });
+      await callOk(client, 'image_watermark', {
+        inputPath: tinyPng,
+        watermarkText: 'THISMYOWN VERY LONG CONFIDENTIAL WATERMARK TEXT FOR SMALL IMAGE',
+        fontSize: 48,
+        outputPath: path.join(TMP_DIR, 'tiny-watermarked.png'),
+      });
+      pass('Unicode PDF sanitization & auto-scaled long image watermark verified');
     } finally {
-      await fs.rm(outsideDir, { recursive: true, force: true }).catch(() => {});
+      await fs.rm(outsideDir, { recursive: true, force: true }).catch(() => { });
     }
 
     console.log(`\nALL ${passed} E2E MCP STDIO CHECKS PASSED!`);

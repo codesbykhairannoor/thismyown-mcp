@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "thismyown-mcp",
   "display_name": "ThisMyOwn Privacy Suite MCP",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Local-first PDF, Image, QR/Barcode, and Audio/Video processing MCP server with zero file uploads.",
   "author": {
     "name": "ThisMyOwn",

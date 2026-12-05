@@ -409,9 +409,9 @@ export function registerImageTools(server) {
         }
 
         const input = await resolveSafeInput(inputPath);
-        const baseMeta = await sharp(input.path).rotate().metadata();
-        const targetFormat = SUPPORTED_FORMATS.includes(baseMeta.format)
-          ? baseMeta.format
+        const srcMeta = await sharp(input.path).metadata();
+        const targetFormat = SUPPORTED_FORMATS.includes(srcMeta.format)
+          ? srcMeta.format
           : 'png';
         const outPath = await resolveSafeOutput(
           outputPath,
@@ -420,12 +420,19 @@ export function registerImageTools(server) {
           `.${targetFormat}`
         );
 
+        const { data: baseBuffer, info: baseInfo } = await sharp(input.path)
+          .rotate()
+          .toBuffer({ resolveWithObject: true });
+        const baseW = baseInfo.width || 800;
+        const baseH = baseInfo.height || 600;
+
         let overlayBuffer;
         if (watermarkImagePath) {
           const logo = await resolveSafeInput(watermarkImagePath);
-          const maxLogoW = Math.max(32, Math.round((baseMeta.width || 800) * 0.25));
+          const maxLogoW = Math.max(24, Math.round(baseW * 0.25));
+          const maxLogoH = Math.max(24, Math.round(baseH * 0.25));
           overlayBuffer = await sharp(logo.path)
-            .resize({ width: maxLogoW, withoutEnlargement: true })
+            .resize({ width: maxLogoW, height: maxLogoH, fit: 'inside', withoutEnlargement: true })
             .png()
             .toBuffer();
         } else {
@@ -440,12 +447,18 @@ export function registerImageTools(server) {
   <rect x="4" y="4" width="${svgW - 8}" height="${svgH - 8}" rx="8" fill="rgba(15,23,42,${Math.min(0.55, opacity * 0.65).toFixed(2)})" />
   <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${fontSize}" fill="rgba(255,255,255,${opacity.toFixed(2)})">${escaped}</text>
 </svg>`;
-          overlayBuffer = Buffer.from(svg);
+          const maxOverlayW = Math.max(32, Math.floor(baseW * 0.92));
+          const maxOverlayH = Math.max(24, Math.floor(baseH * 0.92));
+          overlayBuffer =
+            svgW > maxOverlayW || svgH > maxOverlayH
+              ? await sharp(Buffer.from(svg))
+                  .resize({ width: maxOverlayW, height: maxOverlayH, fit: 'inside' })
+                  .png()
+                  .toBuffer()
+              : Buffer.from(svg);
         }
 
-        let pipeline = sharp(input.path)
-          .rotate()
-          .composite([{ input: overlayBuffer, gravity }]);
+        let pipeline = sharp(baseBuffer).composite([{ input: overlayBuffer, gravity }]);
         pipeline = applyFormat(pipeline, targetFormat, 90, false);
         const info = await pipeline.toFile(outPath);
 
@@ -539,11 +552,11 @@ export function registerImageTools(server) {
         const htmlSnippet =
           preset === 'favicon_pack'
             ? generated
-                .map((g) => `<link rel="icon" type="image/png" sizes="${g.targetWidth}x${g.targetWidth}" href="/${g.fileName}" />`)
-                .join('\n')
+              .map((g) => `<link rel="icon" type="image/png" sizes="${g.targetWidth}x${g.targetWidth}" href="/${g.fileName}" />`)
+              .join('\n')
             : `<img src="/${generated[generated.length - 1].fileName}" srcset="${generated
-                .map((g) => `/${g.fileName} ${g.actualWidth}w`)
-                .join(', ')}" sizes="(max-width: 768px) 100vw, 1200px" alt="" loading="lazy" decoding="async" />`;
+              .map((g) => `/${g.fileName} ${g.actualWidth}w`)
+              .join(', ')}" sizes="(max-width: 768px) 100vw, 1200px" alt="" loading="lazy" decoding="async" />`;
 
         return ok({
           ok: true,

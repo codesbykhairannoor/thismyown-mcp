@@ -64,7 +64,7 @@ async function validateWithPolar(rawKey) {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'User-Agent': 'thismyown-mcp/1.4.2',
+        'User-Agent': 'thismyown-mcp/1.4.3',
       },
       body: JSON.stringify({
         key,
@@ -148,7 +148,7 @@ async function validateSessionToken(rawToken) {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'User-Agent': 'thismyown-mcp/1.4.2',
+        'User-Agent': 'thismyown-mcp/1.4.3',
       },
       signal: controller.signal,
     });
