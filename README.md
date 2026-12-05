@@ -8,10 +8,23 @@
 > **TL;DR (For Humans & AI Agents):** `thismyown-mcp` is an all-in-one, **100% local-first, zero-upload Model Context Protocol (MCP) server** with **48 tools, 3 workflow prompts, and 1 resource guide**. It gives Claude Desktop, Cursor, Windsurf, VS Code Copilot, Antigravity, and Codex CLI full local superpowers across **PDFs (including text extraction & redaction), Sharp WebP/AVIF/blur/srcset images, QR generation + scanning + industrial barcodes, and GPU-accelerated FFmpeg video/audio engineering** — plus **1-click browser login** across all 4 ThisMyOwn websites.
 
 Built on the engines behind the **ThisMyOwn Privacy Suite**:
-- **[HandleMyFile](https://handlemyfile.com)** — 16 local PDF tools: extract text & links, redact, crop margins, resize A4/Letter/Legal, remove/reorder/reverse pages, merge, split, rotate, strip/edit metadata, watermark + page numbers, compress, images-to-PDF, text-to-PDF
-- **[HelpMyIMG](https://helpmyimg.com)** — 10 native `libvips` (`sharp`) image tools: blur/censor regions, fill transparent backgrounds, inspect EXIF/XMP/AI markers, WebP/AVIF/JPEG/PNG/TIFF conversion, resize/crop, watermarks, dominant palettes, responsive `<img srcset>` & favicon packs
-- **[CreateMy-QR](https://createmy-qr.com)** — 5 QR/Barcode tools: scan & decode QR codes from local images, generate custom PNG/SVG QR codes, structured Wi-Fi/vCard/Email/Geo QR builders, 12 retail/industrial barcode symbologies, and batch export
-- **[SolveMyMedia](https://solvemymedia.com)** — 14 hardened FFmpeg/FFprobe tools (`-protocol_whitelist file,pipe` + Auto GPU NVENC/QSV/AMF/VideoToolbox): compress, crop (`9:16` / `1:1` / `4:5`), speed control, mute, watermark overlay, strip/edit metadata, format convert, silence detect, EBU R128 loudness normalize, frame extraction, concat, animated GIFs
+- **[HandleMyFile](https://handlemyfile.com)** — 16 local PDF tools: extract text & links (`unpdf`), redact, crop margins, resize A4/Letter/Legal, remove/reorder/reverse pages, merge, split, rotate, strip/edit metadata, watermark + page numbers, compress, images-to-PDF, text-to-PDF
+- **[HelpMyIMG](https://helpmyimg.com)** — 10 native `libvips` (`sharp`) image tools: blur/censor regions, fill transparent backgrounds, inspect EXIF/XMP/AI/C2PA markers, WebP/AVIF/JPEG/PNG/TIFF conversion, resize/crop, watermarks, dominant palettes, responsive `<img srcset>` & favicon packs
+- **[CreateMy-QR](https://createmy-qr.com)** — 5 QR/Barcode tools: scan & decode QR codes from local images (`jsqr`), generate custom PNG/SVG QR codes, structured Wi-Fi/vCard/Email/Geo QR builders, 12 retail/industrial barcode symbologies (`bwip-js`), and batch export
+- **[SolveMyMedia](https://solvemymedia.com)** — 14 hardened FFmpeg/FFprobe tools (`-protocol_whitelist file,pipe` + Auto GPU `NVENC`/`QSV`/`AMF`/`VideoToolbox`): compress, crop (`9:16` / `1:1` / `4:5`), speed control, mute, watermark overlay, strip/edit metadata, format convert, silence detect, EBU R128 loudness normalize (`-16 LUFS`), frame extraction, concat, animated GIFs
+
+---
+
+## Why AI Agents & Developers Pick `thismyown-mcp`
+
+| Capability | `thismyown-mcp` (`v1.4.1`) | Typical Single-Purpose or Cloud MCP |
+|---|---|---|
+| **Scope in 1 `npx` Server** | **48 tools** (PDF + Image + QR/Barcode + Audio/Video) | Separate servers for each media type |
+| **Data Egress** | **0 bytes uploaded** (runs on local CPU/GPU) | Files sent to third-party APIs |
+| **PDF Intelligence** | Text/link extraction (`unpdf`), permanent redact, crop, resize, merge | Often merge/split only |
+| **Image Forensics & Web** | C2PA/AI/EXIF detector, region blur, WebP/AVIF `<picture>` srcset | Basic resize/convert only |
+| **Video Hardware & Safety** | Auto GPU (`NVENC`/`QSV`/`AMF`/`VideoToolbox`) + `-protocol_whitelist file,pipe` | CPU-only or unhardened CLI flags |
+| **Instant Account Sync** | 1-click browser login across 4 sites (`login_thismyown`) or Polar `TMO-...` key | Manual multi-service API keys |
 
 ---
 
@@ -131,6 +144,12 @@ Prefer a Polar.sh license key directly? `npx -y thismyown-mcp activate TMO-YOUR-
 - **Suite Tools:** `thismyown_status`, `login_thismyown`, `activate_pro_license`
 - **MCP Prompts:** `privacy_sanitize_files`, `web_asset_optimize`, `podcast_clean_clip`
 - **MCP Resource:** `thismyown://guide`
+
+### Example AI Agent Prompts (Copy & Paste)
+- **PDF Privacy & Extraction:** *"Extract text from `contract.pdf`, redact coordinates `[72, 680, 220, 20]` on page 1, and strip hidden Author/Producer metadata locally."*
+- **Image Forensics & Web Optimization:** *"Inspect `hero.png` for EXIF/C2PA AI markers, blur the email badge at `[120, 40, 260, 44]`, and generate responsive AVIF `<img srcset>` variants."*
+- **QR Decode & Branded Generation:** *"Decode the QR inside `screenshot.png`, then generate a dark-navy vector SVG Wi-Fi QR and a Code128 shipping barcode."*
+- **Social Video & Podcast Mastering:** *"Crop `demo.mp4` to `9:16`, mute original audio, normalize background narration to `-16 LUFS`, and compress using GPU acceleration."*
 
 ---
 
