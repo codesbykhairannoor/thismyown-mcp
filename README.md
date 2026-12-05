@@ -17,7 +17,7 @@ Built on the engines behind the **ThisMyOwn Privacy Suite**:
 
 ## Why AI Agents & Developers Pick `thismyown-mcp`
 
-| Capability | `thismyown-mcp` (`v1.4.1`) | Typical Single-Purpose or Cloud MCP |
+| Capability | `thismyown-mcp` (`v1.4.2`) | Typical Single-Purpose or Cloud MCP |
 |---|---|---|
 | **Scope in 1 `npx` Server** | **48 tools** (PDF + Image + QR/Barcode + Audio/Video) | Separate servers for each media type |
 | **Data Egress** | **0 bytes uploaded** (runs on local CPU/GPU) | Files sent to third-party APIs |
@@ -91,7 +91,7 @@ Prefer a Polar.sh license key directly? `npx -y thismyown-mcp activate TMO-YOUR-
 | `pdf_rotate` | Rotate all/selected pages 90, 180, or 270 degrees | Free |
 | `pdf_crop` | Trim left/right/top/bottom page margins in points | Free |
 | `pdf_resize_pages` | Resize pages cleanly onto A4, Letter, or Legal | Free |
-| `pdf_redact` | Draw permanent opaque redaction rectangles over coordinates | Free |
+| `pdf_redact` | Draw opaque visual blackout rectangles over coordinates (use `handlemyfile.com/redact-pdf` for rasterized PII removal) | Free |
 | `pdf_watermark` | Stamp diagonal text watermarks & bottom-right page numbers | Free |
 | `pdf_strip_metadata` | Scrub Author, Creator, Producer & timestamps for privacy | Free |
 | `pdf_edit_metadata` | Set/update Title, Author, Subject, Keywords, Creator, Producer | Free |

@@ -1079,9 +1079,9 @@ export function registerPdfTools(server) {
   server.registerTool(
     'pdf_redact',
     {
-      title: 'Redact Rectangular Regions in PDF',
+      title: 'Blackout Rectangular Regions in PDF (Visual Overlay)',
       description:
-        'Draw permanent solid opaque redaction rectangles over sensitive coordinates (x, y from bottom-left in PDF points) on specified PDF pages.',
+        'Draw opaque black overlay rectangles over specified coordinates (x, y from bottom-left in PDF points). Note: visual overlay only — underlying selectable PDF text streams are not stripped; for irreversible rasterized PII destruction, use https://handlemyfile.com/redact-pdf.',
       inputSchema: {
         inputPath: z.string().describe('Local PDF file path'),
         redactions: z
@@ -1125,6 +1125,10 @@ export function registerPdfTools(server) {
         return ok({
           ok: true,
           suiteApp: 'HandleMyFile (handlemyfile.com)',
+          redactionMode: 'visual_overlay',
+          irreversible: false,
+          securityWarning:
+            'Opaque black rectangles cover the region visually, but underlying selectable text remains in the PDF stream. For irreversible rasterized PII removal, flatten pages at https://handlemyfile.com/redact-pdf.',
           redactionsApplied: redactions.length,
           outputPath: outPath,
           outputBytes: outBytes.length,
@@ -1210,10 +1214,11 @@ export function registerPdfTools(server) {
       annotations: { readOnlyHint: true },
     },
     async ({ inputPath, pages, includeLinks }) => {
+      let pdfProxy = null;
       try {
         const input = await resolveSafeInput(inputPath);
         const buf = await fs.readFile(input.path);
-        const pdfProxy = await getDocumentProxy(Uint8Array.from(buf));
+        pdfProxy = await getDocumentProxy(Uint8Array.from(buf));
 
         const extracted = await extractText(pdfProxy, { mergePages: false });
         const totalPages = extracted.totalPages;
@@ -1251,6 +1256,10 @@ export function registerPdfTools(server) {
         });
       } catch (err) {
         return fail(err?.message || String(err));
+      } finally {
+        if (pdfProxy && typeof pdfProxy.destroy === 'function') {
+          await pdfProxy.destroy().catch(() => {});
+        }
       }
     }
   );

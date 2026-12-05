@@ -5,9 +5,31 @@ import { activateLicense } from './license.js';
 
 export const SUITE_CONNECT_SITES = {
   handlemyfile: 'https://handlemyfile.com/mcp-connect',
-  helpmyimg: 'https://helpmyimg.com/mcp-connect',
+  helpmyimg: 'https://helpmyimg.com/mcp-connect/',
   solvemymedia: 'https://solvemymedia.com/mcp-connect',
   'createmy-qr': 'https://createmy-qr.com/mcp-connect',
+};
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function timingSafeMatch(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+const CALLBACK_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
 
 function openBrowserUrl(targetUrl) {
@@ -25,14 +47,16 @@ function openBrowserUrl(targetUrl) {
 
 function renderHtmlResult(title, message, success = true) {
   const accent = success ? '#10b981' : '#ef4444';
+  const safeTitle = escapeHtml(title);
+  const safeMessage = escapeHtml(message);
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>${title}</title></head>
+<head><meta charset="utf-8"><title>${safeTitle}</title></head>
 <body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;">
   <div style="max-width:460px;padding:32px;border-radius:16px;background:#111827;border:1px solid #1f2937;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
     <div style="width:48px;height:48px;border-radius:999px;margin:0 auto 16px;background:${accent}22;color:${accent};display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;">${success ? '✓' : '!'}</div>
-    <h1 style="margin:0 0 10px;font-size:22px;">${title}</h1>
-    <p style="margin:0;color:#94a3b8;line-height:1.6;font-size:14px;">${message}</p>
+    <h1 style="margin:0 0 10px;font-size:22px;">${safeTitle}</h1>
+    <p style="margin:0;color:#94a3b8;line-height:1.6;font-size:14px;">${safeMessage}</p>
   </div>
 </body>
 </html>`;
@@ -80,8 +104,8 @@ export async function loginWithBrowser({
 
         const state = reqUrl.searchParams.get('state') || '';
         const token = reqUrl.searchParams.get('token') || '';
-        if (state !== expectedState || !token) {
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+        if (!timingSafeMatch(state, expectedState) || !token) {
+          res.writeHead(400, CALLBACK_HEADERS);
           res.end(
             renderHtmlResult(
               'Authorization Failed',
@@ -94,7 +118,7 @@ export async function loginWithBrowser({
 
         const activated = await activateLicense(token);
         if (!activated.ok) {
-          res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(401, CALLBACK_HEADERS);
           res.end(
             renderHtmlResult(
               'Verification Failed',
@@ -106,7 +130,7 @@ export async function loginWithBrowser({
           return;
         }
 
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, CALLBACK_HEADERS);
         res.end(
           renderHtmlResult(
             'Connected to ThisMyOwn MCP!',

@@ -584,11 +584,9 @@ export function registerImageTools(server) {
     async ({ inputPath, regions, outputPath }) => {
       try {
         const input = await resolveSafeInput(inputPath);
-        const baseMeta = await sharp(input.path).rotate().metadata();
-        const imgW = baseMeta.width || 1;
-        const imgH = baseMeta.height || 1;
-        const targetFormat = SUPPORTED_FORMATS.includes(baseMeta.format)
-          ? baseMeta.format
+        const srcMeta = await sharp(input.path).metadata();
+        const targetFormat = SUPPORTED_FORMATS.includes(srcMeta.format)
+          ? srcMeta.format
           : 'png';
         const outPath = await resolveSafeOutput(
           outputPath,
@@ -597,7 +595,11 @@ export function registerImageTools(server) {
           `.${targetFormat}`
         );
 
-        const baseBuffer = await sharp(input.path).rotate().toBuffer();
+        const { data: baseBuffer, info: baseInfo } = await sharp(input.path)
+          .rotate()
+          .toBuffer({ resolveWithObject: true });
+        const imgW = baseInfo.width || 1;
+        const imgH = baseInfo.height || 1;
         const composites = [];
 
         for (const r of regions) {
@@ -614,7 +616,7 @@ export function registerImageTools(server) {
           composites.push({ input: blurredPatch, left: safeLeft, top: safeTop });
         }
 
-        let pipeline = sharp(baseBuffer).composite(composites);
+        let pipeline = composites.length > 0 ? sharp(baseBuffer).composite(composites) : sharp(baseBuffer);
         pipeline = applyFormat(pipeline, targetFormat, 90, false);
         const info = await pipeline.toFile(outPath);
 

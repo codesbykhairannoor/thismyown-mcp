@@ -407,18 +407,30 @@ export function registerQrTools(server) {
     async ({ inputPath }) => {
       try {
         const input = await resolveSafeInput(inputPath);
-        const { data, info } = await sharp(input.path)
-          .rotate()
-          .ensureAlpha()
-          .raw()
-          .toBuffer({ resolveWithObject: true });
+        const scanAtMaxDim = async (maxDim) => {
+          const { data, info } = await sharp(input.path)
+            .rotate()
+            .resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true })
+            .ensureAlpha()
+            .raw()
+            .toBuffer({ resolveWithObject: true });
+          const decoded = jsQR(
+            new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength),
+            info.width,
+            info.height,
+            { inversionAttempts: 'attemptBoth' }
+          );
+          return { decoded, info };
+        };
 
-        const decoded = jsQR(
-          new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength),
-          info.width,
-          info.height,
-          { inversionAttempts: 'attemptBoth' }
-        );
+        let { decoded, info } = await scanAtMaxDim(1600);
+        if (!decoded) {
+          const retry = await scanAtMaxDim(2600);
+          if (retry.decoded) {
+            decoded = retry.decoded;
+            info = retry.info;
+          }
+        }
 
         if (!decoded) {
           return fail(

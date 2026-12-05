@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -246,11 +247,14 @@ async function main() {
       paperSize: 'letter',
       outputPath: path.join(TMP_DIR, 'merged-letter.pdf'),
     });
-    await callOk(client, 'pdf_redact', {
+    const redRes = await callOk(client, 'pdf_redact', {
       inputPath: mergedPdf,
       redactions: [{ page: 1, x: 40, y: 700, width: 200, height: 40 }],
       outputPath: path.join(TMP_DIR, 'merged-redacted.pdf'),
     });
+    assert.equal(redRes.redactionMode, 'visual_overlay');
+    assert.equal(redRes.irreversible, false);
+    assert.ok(redRes.securityWarning.length > 0);
     const metaPdf = path.join(TMP_DIR, 'merged-meta.pdf');
     const metaRes = await callOk(client, 'pdf_edit_metadata', {
       inputPath: mergedPdf,
@@ -514,6 +518,11 @@ async function main() {
         aspectPreset: '1:1',
         outputPath: path.join(TMP_DIR, 'sample-square.mp4'),
       });
+      await callOk(client, 'media_crop_video', {
+        inputPath: sampleMp4,
+        cropRect: { x: 10, y: 10, width: 101, height: 101 },
+        outputPath: path.join(TMP_DIR, 'sample-odd-crop.mp4'),
+      });
       await callOk(client, 'media_watermark_video', {
         inputPath: sampleMp4,
         watermarkImagePath: qrPng,
@@ -570,6 +579,29 @@ async function main() {
       pass('loginWithBrowser localhost callback CSRF state & rejection verified');
     } finally {
       process.env.THISMYOWN_NO_BROWSER_OPEN = prevNoOpen;
+    }
+
+    // 9. Hardened security regression: control-char path injection & symlink/junction workspace escape
+    const ctrlErr = await callErr(client, 'pdf_info', { inputPath: `${mergedPdf}\nfile 'http://evil'` });
+    assert.match(ctrlErr.error, /control characters|Invalid file path/i);
+
+    const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'thismyown-outside-'));
+    try {
+      const outsidePdf = path.join(outsideDir, 'outside.pdf');
+      await fs.copyFile(mergedPdf, outsidePdf);
+      const escapeLink = path.join(TMP_DIR, 'escape-link');
+      try {
+        await fs.symlink(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
+        const escapeErr = await callErr(client, 'pdf_info', {
+          inputPath: path.join(escapeLink, 'outside.pdf'),
+        });
+        assert.match(escapeErr.error, /Access denied|escapes THISMYOWN_WORKSPACE/i);
+      } catch (symErr) {
+        if (symErr?.code !== 'EPERM' && symErr?.code !== 'EACCES') throw symErr;
+      }
+      pass('Hardened workspace symlink/junction & control-char injection guards verified');
+    } finally {
+      await fs.rm(outsideDir, { recursive: true, force: true }).catch(() => {});
     }
 
     console.log(`\nALL ${passed} E2E MCP STDIO CHECKS PASSED!`);

@@ -1,7 +1,7 @@
 {
   "name": "thismyown-mcp",
   "mcpName": "io.github.codesbykhairannoor/thismyown-mcp",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "100% local-first, zero-upload MCP server (48 tools + prompts) for Claude, Cursor, Windsurf, VS Code & Antigravity: 16 PDF tools (extract text, redact, crop, watermark, merge, split), 10 Sharp/libvips image tools (blur region, AI EXIF, srcset, WebP/AVIF), 5 QR/barcode tools (generate + decode), and 14 GPU-accelerated FFmpeg audio/video tools.",
   "type": "module",
   "main": "src/server.js",

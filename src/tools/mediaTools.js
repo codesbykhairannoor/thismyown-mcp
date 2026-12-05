@@ -221,6 +221,7 @@ export function registerMediaTools(server) {
           [
             '-v',
             'quiet',
+            ...SAFE_PROTOCOLS,
             '-print_format',
             'json',
             '-show_format',
@@ -966,7 +967,7 @@ export function registerMediaTools(server) {
           try {
             const { stdout } = await execFileAsync(
               ffprobe,
-              ['-v', 'quiet', '-print_format', 'json', '-show_streams', input.path],
+              ['-v', 'quiet', ...SAFE_PROTOCOLS, '-print_format', 'json', '-show_streams', input.path],
               { timeout: 10_000 }
             );
             const streams = JSON.parse(stdout)?.streams || [];
@@ -1067,7 +1068,9 @@ export function registerMediaTools(server) {
           const r = ratios[aspectPreset];
           filterExpr = `crop='trunc(min(iw,ih*(${r}))/2)*2':'trunc(min(ih,iw/(${r}))/2)*2'`;
         } else {
-          filterExpr = `crop=${cropRect.width}:${cropRect.height}:${cropRect.x}:${cropRect.y}`;
+          const safeW = Math.max(2, cropRect.width - (cropRect.width % 2));
+          const safeH = Math.max(2, cropRect.height - (cropRect.height % 2));
+          filterExpr = `crop=${safeW}:${safeH}:${cropRect.x}:${cropRect.y}`;
         }
 
         const outPath = await resolveSafeOutput(

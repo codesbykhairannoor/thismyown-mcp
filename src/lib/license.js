@@ -41,8 +41,11 @@ async function readStoredLicense() {
 
 async function writeStoredLicense(record) {
   const filePath = getLicenseFilePath();
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, JSON.stringify(record, null, 2), 'utf8');
+  await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  await fs.writeFile(filePath, JSON.stringify(record, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
   return filePath;
 }
 
@@ -61,7 +64,7 @@ async function validateWithPolar(rawKey) {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'User-Agent': 'thismyown-mcp/1.0.0',
+        'User-Agent': 'thismyown-mcp/1.4.2',
       },
       body: JSON.stringify({
         key,
@@ -145,7 +148,7 @@ async function validateSessionToken(rawToken) {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'User-Agent': 'thismyown-mcp/1.3.0',
+        'User-Agent': 'thismyown-mcp/1.4.2',
       },
       signal: controller.signal,
     });

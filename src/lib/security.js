@@ -11,9 +11,12 @@ export function getWorkspaceRoot() {
 }
 
 /**
- * Guard a resolved path against optional THISMYOWN_WORKSPACE root.
+ * Guard a resolved path against optional THISMYOWN_WORKSPACE root (lexical check).
  */
 export function assertWithinWorkspace(targetPath) {
+  if (typeof targetPath !== 'string' || /[\0\r\n]/.test(targetPath)) {
+    throw new Error('Invalid file path: contains disallowed control characters.');
+  }
   const root = getWorkspaceRoot();
   if (!root) return path.resolve(targetPath);
 
@@ -31,7 +34,58 @@ export function assertWithinWorkspace(targetPath) {
 }
 
 /**
- * Resolve an input path, enforce workspace boundary, and ensure the file exists.
+ * Canonical realpath check to prevent symlink/junction escapes outside THISMYOWN_WORKSPACE.
+ */
+async function assertCanonicalWithinWorkspace(resolvedPath, { mustExist = false } = {}) {
+  const root = getWorkspaceRoot();
+  if (!root) return resolvedPath;
+
+  let realRoot;
+  try {
+    realRoot = await fs.realpath(root);
+  } catch {
+    realRoot = root;
+  }
+
+  let canonicalTarget;
+  if (mustExist) {
+    canonicalTarget = await fs.realpath(resolvedPath);
+  } else {
+    // Walk upward until we find the deepest existing ancestor (resolving any symlink/junction)
+    const trailingSegments = [];
+    let cursor = resolvedPath;
+    while (true) {
+      try {
+        const realCursor = await fs.realpath(cursor);
+        canonicalTarget =
+          trailingSegments.length > 0
+            ? path.join(realCursor, ...trailingSegments.reverse())
+            : realCursor;
+        break;
+      } catch {
+        const parent = path.dirname(cursor);
+        if (parent === cursor) {
+          canonicalTarget = resolvedPath;
+          break;
+        }
+        trailingSegments.push(path.basename(cursor));
+        cursor = parent;
+      }
+    }
+  }
+
+  const rel = path.relative(realRoot, canonicalTarget);
+  const isInside = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  if (!isInside) {
+    throw new Error(
+      `Access denied: symlink target "${canonicalTarget}" escapes THISMYOWN_WORKSPACE ("${realRoot}").`
+    );
+  }
+  return canonicalTarget;
+}
+
+/**
+ * Resolve an input path, enforce workspace boundary (including symlinks), and ensure the file exists.
  */
 export async function resolveSafeInput(inputPath) {
   if (!inputPath || typeof inputPath !== 'string') {
@@ -47,7 +101,8 @@ export async function resolveSafeInput(inputPath) {
   if (!stat.isFile()) {
     throw new Error(`Path is not a file: ${resolved}`);
   }
-  return { path: resolved, size: stat.size };
+  const canonical = await assertCanonicalWithinWorkspace(resolved, { mustExist: true });
+  return { path: canonical, size: stat.size };
 }
 
 /**
@@ -90,8 +145,9 @@ export async function resolveSafeOutput(
       path.join(parsed.dir, `${parsed.name}${defaultSuffix}${ext}`)
     );
   }
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  return target;
+  const canonical = await assertCanonicalWithinWorkspace(target, { mustExist: false });
+  await fs.mkdir(path.dirname(canonical), { recursive: true });
+  return canonical;
 }
 
 /**
@@ -107,8 +163,9 @@ export async function resolveSafeOutputDir(outputDir, referenceInputPath, defaul
   } else {
     target = assertWithinWorkspace(path.join(process.cwd(), defaultFolderName));
   }
-  await fs.mkdir(target, { recursive: true });
-  return target;
+  const canonical = await assertCanonicalWithinWorkspace(target, { mustExist: false });
+  await fs.mkdir(canonical, { recursive: true });
+  return canonical;
 }
 
 /**
