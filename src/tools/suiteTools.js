@@ -5,7 +5,7 @@ import {
   getLicenseStatus,
   getLicenseFilePath,
 } from '../lib/license.js';
-import { findMediaBinaries } from './mediaTools.js';
+import { findMediaBinaries, detectGpuEncoders } from './mediaTools.js';
 
 export function registerSuiteTools(server, packageMeta) {
   server.registerTool(
@@ -29,6 +29,9 @@ export function registerSuiteTools(server, packageMeta) {
           getLicenseStatus(Boolean(refreshLicense)),
           findMediaBinaries(),
         ]);
+        const gpuEncoders = mediaBins.ffmpeg
+          ? await detectGpuEncoders(mediaBins.ffmpeg)
+          : { h264: [], hevc: [] };
 
         return ok({
           ok: true,
@@ -44,6 +47,7 @@ export function registerSuiteTools(server, packageMeta) {
             qrAndBarcodes: 'bwip-js (always ready)',
             ffmpeg: mediaBins.ffmpeg || 'not detected (optional for media tools)',
             ffprobe: mediaBins.ffprobe || 'not detected (optional for media_info)',
+            gpuEncoders,
           },
           privacySuiteApps: {
             handleMyFile: 'https://handlemyfile.com',

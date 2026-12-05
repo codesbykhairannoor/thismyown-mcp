@@ -18,6 +18,7 @@ import { requirePro } from '../lib/license.js';
 const execFileAsync = promisify(execFile);
 
 let binaryCache = null;
+let gpuEncoderCache = null;
 
 async function fileExists(p) {
   try {
@@ -84,6 +85,107 @@ export async function findMediaBinaries() {
 
   binaryCache = { ffmpeg, ffprobe };
   return binaryCache;
+}
+
+const GPU_CANDIDATES = {
+  h264:
+    process.platform === 'darwin'
+      ? ['h264_videotoolbox']
+      : process.platform === 'win32'
+        ? ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf']
+        : ['h264_nvenc', 'h264_vaapi', 'h264_qsv'],
+  hevc:
+    process.platform === 'darwin'
+      ? ['hevc_videotoolbox']
+      : process.platform === 'win32'
+        ? ['hevc_nvenc', 'hevc_qsv', 'hevc_amf']
+        : ['hevc_nvenc', 'hevc_vaapi', 'hevc_qsv'],
+};
+
+/**
+ * Probe which hardware GPU encoders actually initialize on this device.
+ */
+export async function detectGpuEncoders(ffmpegBin) {
+  if (gpuEncoderCache) return gpuEncoderCache;
+  if (!ffmpegBin) {
+    gpuEncoderCache = { h264: [], hevc: [] };
+    return gpuEncoderCache;
+  }
+
+  let listed = '';
+  try {
+    const { stdout } = await execFileAsync(ffmpegBin, ['-hide_banner', '-encoders'], {
+      timeout: 4000,
+    });
+    listed = stdout;
+  } catch {
+    gpuEncoderCache = { h264: [], hevc: [] };
+    return gpuEncoderCache;
+  }
+
+  const probeOne = async (enc) => {
+    if (!listed.includes(enc)) return false;
+    try {
+      await execFileAsync(
+        ffmpegBin,
+        [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=256x256:d=0.1',
+          '-frames:v',
+          '1',
+          '-c:v',
+          enc,
+          '-f',
+          'null',
+          '-',
+        ],
+        { timeout: 5000 }
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const result = { h264: [], hevc: [] };
+  for (const codec of ['h264', 'hevc']) {
+    for (const enc of GPU_CANDIDATES[codec]) {
+      if (await probeOne(enc)) {
+        result[codec].push(enc);
+      }
+    }
+  }
+
+  gpuEncoderCache = result;
+  return result;
+}
+
+function buildVideoCodecArgs(encoder, crf, preset) {
+  if (encoder === 'libx264' || encoder === 'libx265') {
+    return ['-c:v', encoder, '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p'];
+  }
+  if (encoder.endsWith('_nvenc')) {
+    return ['-c:v', encoder, '-preset', 'p4', '-cq', String(crf), '-pix_fmt', 'yuv420p'];
+  }
+  if (encoder.endsWith('_qsv')) {
+    return ['-c:v', encoder, '-preset', 'faster', '-global_quality', String(crf)];
+  }
+  if (encoder.endsWith('_amf')) {
+    return ['-c:v', encoder, '-quality', 'balanced', '-rc', 'cqp', '-qp_i', String(crf), '-qp_p', String(crf)];
+  }
+  const qVal = Math.max(15, Math.min(95, Math.round(100 - crf * 2)));
+  if (encoder.endsWith('_videotoolbox')) {
+    return ['-c:v', encoder, '-q:v', String(qVal)];
+  }
+  if (encoder.endsWith('_mf')) {
+    return ['-c:v', encoder, '-rate_control', 'quality', '-quality', String(qVal)];
+  }
+  return ['-c:v', encoder];
 }
 
 function missingFfmpegError(toolName) {
@@ -156,9 +258,9 @@ export function registerMediaTools(server) {
   server.registerTool(
     'media_compress_video',
     {
-      title: 'Compress & Resize Local Video',
+      title: 'Compress & Resize Local Video (Auto GPU / CPU)',
       description:
-        'Compress a local MP4/MOV/MKV video using local FFmpeg (H.264/AAC, optional maxWidth scaling). Up to 1080px output is Free; >1080px / 4K mastering requires ThisMyOwn PRO.',
+        'Compress a local MP4/MOV/MKV video using local FFmpeg with automatic hardware GPU acceleration (NVENC, Intel QSV, AMD AMF, Apple VideoToolbox, MediaFoundation) or CPU fallback (libx264/libx265). Up to 1080px is Free; >1080px / 4K requires ThisMyOwn PRO.',
       inputSchema: {
         inputPath: z.string().describe('Local video file path'),
         crf: z
@@ -168,7 +270,7 @@ export function registerMediaTools(server) {
           .max(36)
           .optional()
           .default(24)
-          .describe('Constant Rate Factor (lower = higher quality; 22-28 recommended)'),
+          .describe('Quality factor (lower = higher quality; 22-28 recommended)'),
         maxWidth: z
           .number()
           .int()
@@ -176,6 +278,16 @@ export function registerMediaTools(server) {
           .max(3840)
           .optional()
           .describe('Optional max width in pixels while keeping aspect ratio'),
+        codec: z
+          .enum(['h264', 'hevc'])
+          .optional()
+          .default('h264')
+          .describe('Target video codec: h264 (universal) or hevc (higher compression)'),
+        acceleration: z
+          .enum(['auto', 'gpu', 'cpu'])
+          .optional()
+          .default('auto')
+          .describe('"auto" uses detected GPU encoder with safe CPU fallback; "gpu" forces GPU; "cpu" forces libx264/libx265'),
         preset: z
           .enum(['ultrafast', 'veryfast', 'fast', 'medium', 'slow'])
           .optional()
@@ -183,7 +295,7 @@ export function registerMediaTools(server) {
         outputPath: z.string().optional(),
       },
     },
-    async ({ inputPath, crf, maxWidth, preset, outputPath }) => {
+    async ({ inputPath, crf, maxWidth, codec, acceleration, preset, outputPath }) => {
       try {
         if (maxWidth && maxWidth > 1920) {
           const gate = await requirePro(`4K/Ultra-HD video export (${maxWidth}px)`);
@@ -201,41 +313,78 @@ export function registerMediaTools(server) {
           '.mp4'
         );
 
-        const args = ['-y', '-i', input.path];
-        if (maxWidth) {
-          args.push('-vf', `scale='min(${maxWidth},iw)':-2`);
-        }
-        args.push(
-          '-c:v',
-          'libx264',
-          '-preset',
-          preset,
-          '-crf',
-          String(crf),
-          '-c:a',
-          'aac',
-          '-b:a',
-          '128k',
-          '-movflags',
-          '+faststart',
-          outPath
-        );
+        const cpuEncoder = codec === 'hevc' ? 'libx265' : 'libx264';
+        let selectedEncoder = cpuEncoder;
+        let isGpu = false;
 
-        await execFileAsync(ffmpeg, args, { timeout: 300_000 });
+        if (acceleration !== 'cpu') {
+          const gpus = await detectGpuEncoders(ffmpeg);
+          const available = gpus[codec] || [];
+          if (available.length > 0) {
+            selectedEncoder = available[0];
+            isGpu = true;
+          } else if (acceleration === 'gpu') {
+            return fail(
+              `No working ${codec.toUpperCase()} GPU hardware encoder detected on this machine. Use acceleration="auto" or "cpu".`,
+              { gpuAvailable: gpus }
+            );
+          }
+        }
+
+        const buildArgs = (encoder) => {
+          const args = ['-y', '-i', input.path];
+          const vf = maxWidth
+            ? `scale='min(${maxWidth},iw)':-2`
+            : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+          args.push('-vf', vf);
+          args.push(...buildVideoCodecArgs(encoder, crf, preset));
+          args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outPath);
+          return args;
+        };
+
+        const startedAt = Date.now();
+        let fallbackToCpu = false;
+        try {
+          await execFileAsync(ffmpeg, buildArgs(selectedEncoder), { timeout: 300_000 });
+        } catch (encErr) {
+          if (isGpu && acceleration === 'auto') {
+            fallbackToCpu = true;
+            isGpu = false;
+            selectedEncoder = cpuEncoder;
+            await execFileAsync(ffmpeg, buildArgs(cpuEncoder), { timeout: 300_000 });
+          } else {
+            throw encErr;
+          }
+        }
+        const elapsedMs = Date.now() - startedAt;
+
         const outStat = await fs.stat(outPath);
         const savedBytes = input.size - outStat.size;
+        const savingsPercent =
+          input.size > 0
+            ? Number(((savedBytes / input.size) * 100).toFixed(1))
+            : 0;
 
         return ok({
           ok: true,
           suiteApp: 'SolveMyMedia (solvemymedia.com)',
           inputPath: input.path,
           outputPath: outPath,
+          codec,
+          encoderUsed: selectedEncoder,
+          hardwareAccelerated: isGpu,
+          fallbackToCpu,
+          elapsedMs,
+          beforeBytes: input.size,
           beforeFormatted: formatBytes(input.size),
+          afterBytes: outStat.size,
           afterFormatted: formatBytes(outStat.size),
-          savingsPercent:
-            input.size > 0
-              ? Number(((savedBytes / input.size) * 100).toFixed(1))
-              : 0,
+          savingsPercent,
+          ...(savedBytes <= 0
+            ? {
+                note: 'Output was not smaller because the source file is already tightly compressed. Try higher crf (28-32), codec="hevc", or smaller maxWidth.',
+              }
+            : {}),
         });
       } catch (err) {
         return fail(err?.message || String(err));

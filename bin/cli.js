@@ -6,7 +6,7 @@ import {
   getLicenseStatus,
   getLicenseFilePath,
 } from '../src/lib/license.js';
-import { findMediaBinaries } from '../src/tools/mediaTools.js';
+import { findMediaBinaries, detectGpuEncoders } from '../src/tools/mediaTools.js';
 
 function printHelp(meta) {
   console.log(`
@@ -46,6 +46,9 @@ async function runStatus(meta) {
     getLicenseStatus(true),
     findMediaBinaries(),
   ]);
+  const gpuEncoders = mediaBins.ffmpeg
+    ? await detectGpuEncoders(mediaBins.ffmpeg)
+    : { h264: [], hevc: [] };
   console.log(
     JSON.stringify(
       {
@@ -59,6 +62,7 @@ async function runStatus(meta) {
           qrAndBarcode: 'ready (bwip-js)',
           ffmpeg: mediaBins.ffmpeg || null,
           ffprobe: mediaBins.ffprobe || null,
+          gpuEncoders,
         },
       },
       null,

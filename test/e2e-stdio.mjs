@@ -389,12 +389,15 @@ async function main() {
       });
       assert.equal(concatGate.proRequired, true);
 
-      await callOk(client, 'media_compress_video', {
+      const mComp = await callOk(client, 'media_compress_video', {
         inputPath: sampleMp4,
         crf: 28,
+        acceleration: 'auto',
         preset: 'ultrafast',
         outputPath: path.join(TMP_DIR, 'sample-comp.mp4'),
       });
+      assert.ok(mComp.encoderUsed.length > 0);
+      assert.equal(typeof mComp.hardwareAccelerated, 'boolean');
       await callOk(client, 'media_trim_extract_audio', {
         inputPath: sampleMp4,
         action: 'extract_audio',
@@ -422,8 +425,8 @@ async function main() {
 
     console.log(`\nALL ${passed} E2E MCP STDIO CHECKS PASSED!`);
   } finally {
-    await client.close().catch(() => {});
-    await fs.rm(TMP_DIR, { recursive: true, force: true }).catch(() => {});
+    await client.close().catch(() => { });
+    await fs.rm(TMP_DIR, { recursive: true, force: true }).catch(() => { });
   }
 }
 

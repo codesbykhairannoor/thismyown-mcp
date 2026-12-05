@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "thismyown-mcp",
   "display_name": "ThisMyOwn Privacy Suite MCP",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Local-first PDF, Image, QR/Barcode, and Audio/Video processing MCP server with zero file uploads.",
   "author": {
     "name": "ThisMyOwn",
@@ -15,7 +15,9 @@
     "entry_point": "bin/cli.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/bin/cli.js"],
+      "args": [
+        "${__dirname}/bin/cli.js"
+      ],
       "env": {
         "THISMYOWN_LICENSE_KEY": "${user_config.license_key}",
         "THISMYOWN_WORKSPACE": "${user_config.workspace}"
@@ -38,7 +40,11 @@
     }
   },
   "compatibility": {
-    "platforms": ["darwin", "win32", "linux"],
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
     "runtimes": {
       "node": ">=18.0.0"
     }

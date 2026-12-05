@@ -131,7 +131,7 @@ Verified against Polar.sh's public Customer Portal API and cached locally at `~/
 | Tool | Purpose | Tier |
 |---|---|---|
 | `media_info` | Inspect codecs, duration, resolution & bitrate | Free |
-| `media_compress_video` | H.264/AAC compression (`<=1080p` Free / 4K `>1920px` PRO) | Free + PRO |
+| `media_compress_video` | Auto GPU (`NVENC` / `Intel QSV` / `AMD AMF` / `VideoToolbox`) + `H.264/HEVC` CPU fallback (`<=1080p` Free / 4K `>1920px` PRO) | Free + PRO |
 | `media_trim_extract_audio` | Lossless clip trim or extract MP3/M4A/WAV/OGG | Free |
 | `media_to_gif` | Two-pass Lanczos `palettegen` animated GIF | Free |
 | `media_silence_detect` | Return structured silence timestamps (`startSec`, `endSec`, `durationSec`) | Free |
