@@ -6,6 +6,14 @@ import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import sharp from 'sharp';
 import { extractText, extractLinks, getDocumentProxy } from 'unpdf';
 import { z } from 'zod';
+
+// Ensure ES2025 Iterator global exists on Node 18/20 before unpdf's pdfjs checks Iterator.prototype
+if (typeof globalThis.Iterator === 'undefined') {
+  const iterProto = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+  function IteratorShim() {}
+  IteratorShim.prototype = iterProto;
+  globalThis.Iterator = IteratorShim;
+}
 import {
   formatBytes,
   resolveSafeInput,
