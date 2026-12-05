@@ -6,6 +6,7 @@ import {
   getLicenseFilePath,
 } from '../lib/license.js';
 import { findMediaBinaries, detectGpuEncoders } from './mediaTools.js';
+import { loginWithBrowser, SUITE_CONNECT_SITES } from '../lib/browserAuth.js';
 
 export function registerSuiteTools(server, packageMeta) {
   server.registerTool(
@@ -78,16 +79,47 @@ export function registerSuiteTools(server, packageMeta) {
     async ({ licenseKey }) => {
       try {
         const res = await activateLicense(licenseKey);
-        if (!res.pro) {
+        if (!res.ok) {
           return fail(res.error || 'License activation failed.', {
             networkError: Boolean(res.networkError),
           });
         }
         return ok({
           ok: true,
-          message:
-            'ThisMyOwn PRO license verified via Polar.sh and saved locally. Unlimited local MCP tools are now unlocked!',
+          message: res.pro
+            ? 'ThisMyOwn PRO verified and saved locally. Unlimited local MCP tools are now unlocked!'
+            : 'ThisMyOwn Free account connected locally. Upgrade anytime on any suite site to unlock PRO.',
           ...res,
+        });
+      } catch (err) {
+        return fail(err?.message || String(err));
+      }
+    }
+  );
+
+  server.registerTool(
+    'login_thismyown',
+    {
+      title: '1-Click Browser Login (Connect ThisMyOwn Account)',
+      description:
+        'Open the user browser to sign in with Google/Email on any ThisMyOwn Privacy Suite website (handlemyfile, helpmyimg, solvemymedia, or createmy-qr) and automatically sync Free/PRO status back to local MCP — zero copy-paste required.',
+      inputSchema: {
+        site: z
+          .enum(['handlemyfile', 'helpmyimg', 'solvemymedia', 'createmy-qr'])
+          .optional()
+          .default('handlemyfile')
+          .describe('Which ThisMyOwn website portal to open for login'),
+      },
+    },
+    async ({ site }) => {
+      try {
+        const result = await loginWithBrowser({ site });
+        return ok({
+          ok: true,
+          message: result.pro
+            ? `Logged in via ${site} as ${result.email || 'PRO user'}. Unlimited PRO tools unlocked!`
+            : `Logged in via ${site} as ${result.email || 'Free user'}. Upgrade on ${SUITE_CONNECT_SITES[site]} anytime to unlock PRO automatically.`,
+          ...result,
         });
       } catch (err) {
         return fail(err?.message || String(err));

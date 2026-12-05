@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Tools%20%7C%20Prompts%20%7C%20Resources-6366f1)](https://modelcontextprotocol.io)
 
-> **TL;DR (For Humans & AI Agents):** `thismyown-mcp` is an all-in-one, **100% local-first, zero-upload Model Context Protocol (MCP) server** with **30 tools, 3 workflow prompts, and 1 resource guide**. It gives Claude Desktop, Cursor, Windsurf, VS Code Copilot, Antigravity, and Codex CLI direct local superpowers for **PDF manipulation, WebP/AVIF/srcset image optimization, QR & industrial barcodes, and FFmpeg audio/video engineering** — without uploading a single byte to the cloud.
+> **TL;DR (For Humans & AI Agents):** `thismyown-mcp` is an all-in-one, **100% local-first, zero-upload Model Context Protocol (MCP) server** with **31 tools, 3 workflow prompts, and 1 resource guide**. It gives Claude Desktop, Cursor, Windsurf, VS Code Copilot, Antigravity, and Codex CLI direct local superpowers for **PDF manipulation, WebP/AVIF/srcset image optimization, QR & industrial barcodes, and FFmpeg audio/video engineering** — plus **1-click browser login** across all 4 ThisMyOwn websites.
 
 Built on the engines behind the **ThisMyOwn Privacy Suite**:
 - **[HandleMyFile](https://handlemyfile.com)** — Local PDF merge, split, rotate, metadata scrub, stream/Ghostscript compress, watermarks, page numbers, images-to-PDF, text-to-PDF
@@ -79,17 +79,21 @@ Add to `claude_desktop_config.json`, `.cursor/mcp.json`, or your MCP client conf
 
 ---
 
-## Optional: Unified ThisMyOwn PRO Pass (`TMO-...`)
+## 1-Click Browser Login or PRO Key (`TMO-...`)
 
 All core single-file tools are **Free** with zero account needed.  
-One **ThisMyOwn PRO Key** ([handlemyfile.com/pricing](https://handlemyfile.com/pricing) or [createmy-qr.com/pricing](https://createmy-qr.com/pricing)) unlocks unlimited batch operations, SVG vector exports, >3 images-to-PDF, and 4K video export across **all 4 websites + this local MCP**:
+To sync your Free or **ThisMyOwn PRO** account seamlessly (just like Figma/Vercel CLI), run 1-click browser login via **any** of the 4 Privacy Suite sites:
 
 ```bash
-npx -y thismyown-mcp activate TMO-YOUR-LICENSE-KEY
+npx -y thismyown-mcp login
+# Or choose your preferred suite site:
+npx -y thismyown-mcp login --site createmy-qr
+npx -y thismyown-mcp login --site helpmyimg
+npx -y thismyown-mcp login --site solvemymedia
 ```
 
-Or tell your AI assistant: *"Activate my ThisMyOwn PRO license key `TMO-...`"* (`activate_pro_license`).  
-Verified against Polar.sh's public Customer Portal API and cached locally at `~/.thismyown/license.json` with a **7-day offline grace period**.
+Or ask your AI assistant directly: *"Connect my ThisMyOwn account (`login_thismyown`)"*.  
+Prefer a Polar.sh key directly? Use `npx -y thismyown-mcp activate TMO-YOUR-LICENSE-KEY` ([handlemyfile.com/pricing](https://handlemyfile.com/pricing) / [createmy-qr.com/pricing](https://createmy-qr.com/pricing)).
 
 ---
 
@@ -140,7 +144,7 @@ Verified against Polar.sh's public Customer Portal API and cached locally at `~/
 | `media_concat` | Concatenate multiple audio/video clips (`<=2` Free / Unlimited PRO) | Free + PRO |
 
 ### Suite & Built-in MCP Workflows
-- **Suite Tools:** `thismyown_status`, `activate_pro_license`
+- **Suite Tools:** `thismyown_status`, `login_thismyown` (1-click browser login via any of the 4 sites), `activate_pro_license`
 - **MCP Prompts:** `privacy_sanitize_files`, `web_asset_optimize`, `podcast_clean_clip`
 - **MCP Resource:** `thismyown://guide`
 

@@ -7,6 +7,7 @@ import {
   getLicenseFilePath,
 } from '../src/lib/license.js';
 import { findMediaBinaries, detectGpuEncoders } from '../src/tools/mediaTools.js';
+import { loginWithBrowser, SUITE_CONNECT_SITES } from '../src/lib/browserAuth.js';
 
 function printHelp(meta) {
   console.log(`
@@ -15,8 +16,9 @@ ${meta.name} v${meta.version} — 100% Local-First Privacy Suite MCP Server
 USAGE:
   npx -y thismyown-mcp                 Start MCP server over stdio (default)
   npx -y thismyown-mcp serve           Start MCP server over stdio
+  npx -y thismyown-mcp login           1-click browser login (handlemyfile, helpmyimg, solvemymedia, createmy-qr)
   npx -y thismyown-mcp status          Check license tier & local engines (FFmpeg, Sharp, PDF, QR)
-  npx -y thismyown-mcp activate <KEY>  Activate & save Polar.sh PRO license key (TMO-...)
+  npx -y thismyown-mcp activate <KEY>  Activate & save Polar.sh PRO key (TMO-...) or session token
   npx -y thismyown-mcp --version       Print version
   npx -y thismyown-mcp --help          Print this help
 
@@ -78,9 +80,28 @@ async function runActivate(key) {
   }
   const result = await activateLicense(key);
   console.log(JSON.stringify(result, null, 2));
-  if (!result.pro) {
+  if (!result.ok) {
     process.exit(1);
   }
+}
+
+async function runLogin(cliArgs) {
+  const siteIdx = cliArgs.indexOf('--site');
+  const site = siteIdx >= 0 && cliArgs[siteIdx + 1] ? cliArgs[siteIdx + 1] : 'handlemyfile';
+  if (!SUITE_CONNECT_SITES[site]) {
+    console.error(
+      `Invalid --site "${site}". Valid options: ${Object.keys(SUITE_CONNECT_SITES).join(', ')}`
+    );
+    process.exit(1);
+  }
+  const result = await loginWithBrowser({
+    site,
+    onAuthUrl: (url) => {
+      console.error(`Opening browser to connect via ${site}: ${url}`);
+      console.error('Waiting for authorization in your browser...');
+    },
+  });
+  console.log(JSON.stringify(result, null, 2));
 }
 
 async function runStdioServer() {
@@ -107,6 +128,10 @@ async function main() {
   }
   if (cmd === 'status') {
     await runStatus(meta);
+    return;
+  }
+  if (cmd === 'login') {
+    await runLogin(args.slice(1));
     return;
   }
   if (cmd === 'activate') {

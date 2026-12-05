@@ -14,13 +14,13 @@
 - [README & Setup Guide](https://github.com/codesbykhairannoor/thismyown-mcp/blob/main/README.md): Installation for Claude Desktop, Cursor, Windsurf, VS Code, Antigravity, security boundaries, and pricing tiers
 - [Full Tool & Schema Reference](https://github.com/codesbykhairannoor/thismyown-mcp/blob/main/llms-full.txt): Detailed tool names, parameters, outputs, and workflow prompts
 
-## Tool Suites (30 Tools)
+## Tool Suites (31 Tools)
 
 - **PDF Engine (`handlemyfile.com`)**: `pdf_info`, `pdf_merge`, `pdf_split`, `pdf_rotate`, `pdf_strip_metadata`, `pdf_compress`, `pdf_text_to_pdf`, `pdf_watermark`, `pdf_images_to_pdf`
 - **Image Engine (`helpmyimg.com`, powered by Sharp / libvips)**: `image_info`, `image_compress_convert`, `image_resize_crop`, `image_batch_process`, `image_palette_stats`, `image_watermark`, `image_responsive_srcset`
 - **QR & Barcode Engine (`createmy-qr.com`, powered by bwip-js)**: `qr_generate`, `qr_structured_generate`, `barcode_generate`, `qr_batch_generate`
 - **Audio & Video Engine (`solvemymedia.com`, powered by local FFmpeg)**: `media_info`, `media_compress_video`, `media_trim_extract_audio`, `media_to_gif`, `media_silence_detect`, `media_extract_frames`, `media_audio_normalize`, `media_concat`
-- **Suite & Licensing**: `thismyown_status`, `activate_pro_license`
+- **Suite & Licensing**: `thismyown_status`, `login_thismyown`, `activate_pro_license`
 
 ## Companion Web Apps (Zero-Install Browser WASM)
 

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { loginWithBrowser } from '../src/lib/browserAuth.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -84,6 +85,7 @@ async function main() {
       'image_resize_crop',
       'image_responsive_srcset',
       'image_watermark',
+      'login_thismyown',
       'media_audio_normalize',
       'media_compress_video',
       'media_concat',
@@ -422,6 +424,34 @@ async function main() {
     });
     assert.ok(invalidLic.error.length > 0);
     pass('activate_pro_license cleanly rejected invalid key via Polar API');
+
+    // 8. Browser OAuth callback server security test (headless, no browser launched)
+    const prevNoOpen = process.env.THISMYOWN_NO_BROWSER_OPEN;
+    process.env.THISMYOWN_NO_BROWSER_OPEN = '1';
+    try {
+      await assert.rejects(
+        () =>
+          loginWithBrowser({
+            site: 'createmy-qr',
+            timeoutMs: 10_000,
+            onAuthUrl: async (authUrl, port, state) => {
+              assert.match(authUrl, /^https:\/\/createmy-qr\.com\/mcp-connect\?/);
+              const badStateRes = await fetch(
+                `http://127.0.0.1:${port}/callback?state=wrong&token=abc`
+              );
+              assert.equal(badStateRes.status, 400);
+              const badTokenRes = await fetch(
+                `http://127.0.0.1:${port}/callback?state=${state}&token=TMO-INVALID-000`
+              );
+              assert.equal(badTokenRes.status, 401);
+            },
+          }),
+        /rejected|verification/i
+      );
+      pass('loginWithBrowser localhost callback CSRF state & rejection verified');
+    } finally {
+      process.env.THISMYOWN_NO_BROWSER_OPEN = prevNoOpen;
+    }
 
     console.log(`\nALL ${passed} E2E MCP STDIO CHECKS PASSED!`);
   } finally {

@@ -5,6 +5,8 @@ import path from 'node:path';
 export const POLAR_ORG_ID = '62647e64-852a-4f1e-acb4-b742de8cbf6e';
 export const POLAR_VALIDATE_URL =
   'https://api.polar.sh/v1/customer-portal/license-keys/validate';
+export const MCP_AUTH_VERIFY_URL =
+  'https://handlemyfile.com/api/mcp-connect-token?verify=1';
 
 const REVALIDATE_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const OFFLINE_GRACE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days offline grace for already-verified local key
@@ -129,19 +131,89 @@ async function validateWithPolar(rawKey) {
 }
 
 /**
- * Activate and persist a Polar PRO license key locally (~/.thismyown/license.json).
+ * Validate a signed ThisMyOwn 1-click browser login token (TMO_AUTH_...)
+ * against the central Firebase-backed endpoint (returns live FREE or PRO tier).
+ */
+async function validateSessionToken(rawToken) {
+  const token = rawToken.trim();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+
+  try {
+    const res = await fetch(MCP_AUTH_VERIFY_URL, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'User-Agent': 'thismyown-mcp/1.3.0',
+      },
+      signal: controller.signal,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.valid) {
+      return {
+        valid: false,
+        networkError: false,
+        reason: data?.error || `Session token rejected (HTTP ${res.status}).`,
+      };
+    }
+
+    const isPro = Boolean(data.pro);
+    return {
+      valid: true,
+      networkError: false,
+      record: {
+        key: token,
+        tokenType: 'session',
+        maskedKey: maskLicenseKey(token),
+        email: data.email || null,
+        uid: data.uid || null,
+        status: isPro ? 'granted' : 'free',
+        pro: isPro,
+        organizationId: POLAR_ORG_ID,
+        expiresAt: data.expiresAt || null,
+        verifiedAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      networkError: true,
+      reason:
+        err?.name === 'AbortError'
+          ? 'ThisMyOwn Auth request timed out.'
+          : `Network error contacting ThisMyOwn Auth: ${err?.message || String(err)}`,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function validateCredential(rawKey) {
+  const trimmed = rawKey.trim();
+  if (trimmed.startsWith('TMO_AUTH_')) {
+    return validateSessionToken(trimmed);
+  }
+  return validateWithPolar(trimmed);
+}
+
+/**
+ * Activate and persist a Polar PRO license key (TMO-...) or 1-click session token (TMO_AUTH_...) locally (~/.thismyown/license.json).
  */
 export async function activateLicense(rawKey) {
   if (!rawKey || typeof rawKey !== 'string' || !rawKey.trim()) {
     return {
+      ok: false,
       pro: false,
-      error: 'License key cannot be empty. Expected format like TMO-XXXX-XXXX-XXXX.',
+      error: 'License key or session token cannot be empty.',
     };
   }
 
-  const check = await validateWithPolar(rawKey);
+  const check = await validateCredential(rawKey);
   if (!check.valid) {
     return {
+      ok: false,
       pro: false,
       error: check.reason,
       networkError: check.networkError,
@@ -149,10 +221,14 @@ export async function activateLicense(rawKey) {
   }
 
   const savedTo = await writeStoredLicense(check.record);
-  memoryCache = { ...check.record, source: 'polar_live' };
+  memoryCache = { ...check.record, source: 'live' };
+  const isPro = check.record.status === 'granted';
   return {
-    pro: true,
-    tier: 'PRO',
+    ok: true,
+    connected: true,
+    pro: isPro,
+    tier: isPro ? 'PRO' : 'FREE',
+    email: check.record.email || null,
     maskedKey: check.record.maskedKey,
     expiresAt: check.record.expiresAt,
     verifiedAt: check.record.verifiedAt,
@@ -187,10 +263,12 @@ export async function getLicenseStatus(forceRefresh = false) {
     memoryCache.key === activeKey &&
     Date.now() - new Date(memoryCache.verifiedAt).getTime() < REVALIDATE_INTERVAL_MS
   ) {
+    const isPro = memoryCache.status === 'granted';
     return {
-      pro: true,
-      tier: 'PRO',
+      pro: isPro,
+      tier: isPro ? 'PRO' : 'FREE',
       source: envKey ? 'env_cached' : 'disk_cached',
+      email: memoryCache.email || null,
       maskedKey: memoryCache.maskedKey,
       expiresAt: memoryCache.expiresAt,
       verifiedAt: memoryCache.verifiedAt,
@@ -202,7 +280,7 @@ export async function getLicenseStatus(forceRefresh = false) {
     !forceRefresh &&
     diskRecord &&
     diskRecord.key === activeKey &&
-    diskRecord.status === 'granted' &&
+    (diskRecord.status === 'granted' || diskRecord.status === 'free') &&
     diskRecord.organizationId === POLAR_ORG_ID &&
     diskRecord.verifiedAt
   ) {
@@ -212,10 +290,12 @@ export async function getLicenseStatus(forceRefresh = false) {
       new Date(diskRecord.expiresAt).getTime() <= Date.now();
     if (!expired && ageMs < REVALIDATE_INTERVAL_MS) {
       memoryCache = diskRecord;
+      const isPro = diskRecord.status === 'granted';
       return {
-        pro: true,
-        tier: 'PRO',
+        pro: isPro,
+        tier: isPro ? 'PRO' : 'FREE',
         source: envKey ? 'env_disk_cache' : 'disk_cache',
+        email: diskRecord.email || null,
         maskedKey: diskRecord.maskedKey || maskLicenseKey(activeKey),
         expiresAt: diskRecord.expiresAt || null,
         verifiedAt: diskRecord.verifiedAt,
@@ -223,15 +303,17 @@ export async function getLicenseStatus(forceRefresh = false) {
     }
   }
 
-  // Validate online with Polar
-  const check = await validateWithPolar(activeKey);
+  // Validate online with Polar or ThisMyOwn Auth Bridge
+  const check = await validateCredential(activeKey);
   if (check.valid) {
-    await writeStoredLicense(check.record).catch(() => {});
+    await writeStoredLicense(check.record).catch(() => { });
     memoryCache = check.record;
+    const isPro = check.record.status === 'granted';
     return {
-      pro: true,
-      tier: 'PRO',
+      pro: isPro,
+      tier: isPro ? 'PRO' : 'FREE',
       source: envKey ? 'env_live' : 'disk_live',
+      email: check.record.email || null,
       maskedKey: check.record.maskedKey,
       expiresAt: check.record.expiresAt,
       verifiedAt: check.record.verifiedAt,
